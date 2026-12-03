@@ -1,0 +1,975 @@
+openapi: 3.1.0
+info:
+  title: Student Portal API
+  version: 1.0.0
+  description: |
+    Read-only student portal for STU-01 to STU-04: own attendance, own approved marks, own published
+    results, own fee reminders, and own event reminders.
+
+    Rules enforced by every operation:
+    - Authentication, session lifetime, lockout, sign-in, and sign-out are owned by the existing
+      authentication boundary. This contract begins after a session exists.
+    - The active school context and the student identity are derived server-side from the session.
+      There is no student, class, section, session, or record identifier in any path, query, or body.
+    - The caller must hold the base `student.portal.access` capability; each section additionally
+      requires its own capability. Deny by default.
+    - Source modules own attendance, marks, results, fees, events, and identity data. This API only
+      presents their current read models and never recalculates a value.
+    - Only approved attendance, approved marks, and published results are returned. Unapproved or
+      unpublished values never cross the source boundary.
+    - A source failure is returned as `200` with `state: unavailable` for that section so the rest of
+      the portal remains usable. Identity or audit failure returns `503` with no portal data.
+    - Every response is private: `Cache-Control: no-store`, `Pragma: no-cache`, no ETag.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Portal
+    description: Student home and read-only portal sections
+
+paths:
+  /portal/home:
+    get:
+      tags: [Portal]
+      operationId: getStudentPortalHome
+      summary: Read the student portal home
+      description: |
+        Returns the resolved viewer, the active academic context, section navigation availability, and
+        concise fee and event reminder summaries. Attendance, marks, and results are not fetched here;
+        their navigation is available when the context is active and the grant exists. Fee and event
+        summaries use the same source state rules as their sections and never contain hidden items.
+        Requires `student.portal.access`; each summary also requires its section capability.
+      responses:
+        '200':
+          description: Home view, possibly with one or more summaries unavailable
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HomeView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /portal/attendance:
+    get:
+      tags: [Portal]
+      operationId: getStudentAttendance
+      summary: Read own approved attendance for the active session
+      description: |
+        Returns only the signed-in student's own attendance approved by Academics for the active
+        academic session, with the percentage supplied by Academics. Unapproved entries are absent and
+        reported as `not_yet_available`; no entry, percentage, or partial value is returned in that
+        state. No prior-session record is available. Requires `student.attendance.view`.
+      responses:
+        '200':
+          description: Attendance view, including an explicit empty, not-yet-available, or unavailable state
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /portal/marks:
+    get:
+      tags: [Portal]
+      operationId: getStudentMarks
+      summary: Read own approved marks for the active session
+      description: |
+        Returns only the signed-in student's own marks approved by Academics, with subject, assessment,
+        score, total, and any supplied grade. Unapproved marks are absent and reported as
+        `not_yet_available`; no value is estimated, zero-filled, or implied. No other student's marks,
+        class average, position, rank, or comparative statistic is available. Requires
+        `student.marks.view`.
+      responses:
+        '200':
+          description: Marks view, including an explicit empty, not-yet-available, or unavailable state
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarksView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /portal/results:
+    get:
+      tags: [Portal]
+      operationId: getStudentResults
+      summary: Read own published results for the active session
+      description: |
+        Returns only the signed-in student's own results that Academics has published to students,
+        including report-card content supplied by the official result record. Unpublished results are
+        absent and reported as `not_yet_available`; no score, grade, or report-card content is disclosed.
+        No position, rank, class average, or comparative statistic is available. Requires
+        `student.results.view`.
+      responses:
+        '200':
+          description: Results view, including an explicit empty, not-yet-available, or unavailable state
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultsView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /portal/fee-reminders:
+    get:
+      tags: [Portal]
+      operationId: getStudentFeeReminders
+      summary: Read own informational fee reminders
+      description: |
+        Returns only the signed-in student's own outstanding fee items supplied by Fees, with the
+        remaining amount in PKR, due date, and whether the due date is upcoming or overdue. The view is
+        informational: it offers no payment, challan, receipt, adjustment, waiver, or dispute action.
+        Requires `student.fee_reminders.view`. Fee reminders remain available when the academic context
+        is missing or unresolved, because they do not depend on enrollment.
+      responses:
+        '200':
+          description: Fee reminders, including an explicit empty or unavailable state
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeRemindersView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /portal/event-reminders:
+    get:
+      tags: [Portal]
+      operationId: getStudentEventReminders
+      summary: Read own published, audience-matched event reminders
+      description: |
+        Returns only published events whose audience includes the student's current enrollment, within
+        the next seven calendar days in the school's approved local time. A postponed event shows only
+        its current schedule; a cancelled event is a cancellation notice with no upcoming schedule; a
+        completed event is never returned. No registration, RSVP, ticket, cost, or messaging action is
+        available. Requires `student.event_reminders.view`. Event reminders are unavailable, not empty,
+        when no active session or enrollment context can be resolved.
+      responses:
+        '200':
+          description: Event reminders, including an explicit empty or unavailable state
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Pragma: { $ref: '#/components/headers/NoCache' }
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventRemindersView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: |
+        Represents the existing authenticated session. The deployment may carry the session as a
+        secure cookie instead; this document does not define sign-in, credential recovery, or sign-out.
+
+  headers:
+    NoStore:
+      description: Private portal response; must not be stored by a browser or shared cache.
+      schema: { type: string, const: no-store }
+    NoCache:
+      description: Compatibility header for private portal responses.
+      schema: { type: string, const: no-cache }
+    CorrelationId:
+      description: Correlation identifier shared by the response, logs, and audit evidence.
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthenticated:
+      description: No valid session; no portal data is returned.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+        Pragma: { $ref: '#/components/headers/NoCache' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://lms.local/problems/unauthenticated
+            title: Sign-in required
+            status: 401
+            code: unauthenticated
+            correlationId: 018f3e2a-7c4b-7c3a-9d2e-6f1a2b3c4d5e
+    Forbidden:
+      description: Not a linked, active student, or the section capability is absent; no portal data is returned.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+        Pragma: { $ref: '#/components/headers/NoCache' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://lms.local/problems/forbidden
+            title: Access denied
+            status: 403
+            code: forbidden
+            correlationId: 018f3e2a-7c4b-7c3a-9d2e-6f1a2b3c4d5e
+    Unavailable:
+      description: Identity resolution or a required audit write is unavailable; no portal data is returned.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+        Pragma: { $ref: '#/components/headers/NoCache' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://lms.local/problems/unavailable
+            title: Portal temporarily unavailable
+            status: 503
+            code: identity_unavailable
+            correlationId: 018f3e2a-7c4b-7c3a-9d2e-6f1a2b3c4d5e
+    Internal:
+      description: Unexpected failure; no portal data or internal detail is returned.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+        Pragma: { $ref: '#/components/headers/NoCache' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: https://lms.local/problems/internal
+            title: Unexpected error
+            status: 500
+            code: internal_error
+            correlationId: 018f3e2a-7c4b-7c3a-9d2e-6f1a2b3c4d5e
+
+  schemas:
+    ReasonCode:
+      type: string
+      enum:
+        - no_active_session
+        - enrollment_unresolved
+        - source_unavailable
+        - contract_invalid
+        - permission_not_granted
+        - account_not_linked
+        - account_link_ambiguous
+        - enrollment_ended
+        - not_a_student
+        - audit_unavailable
+
+    Viewer:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        studentNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+
+    PortalContext:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [active, no_active_session, unresolved]
+        sessionName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        className:
+          type: string
+          minLength: 1
+          maxLength: 100
+        sectionName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: active } }
+            required: [state]
+          then:
+            required: [sessionName, className]
+            not: { required: [reason] }
+        - if:
+            properties: { state: { const: no_active_session } }
+            required: [state]
+          then:
+            required: [reason]
+            properties:
+              reason: { const: no_active_session }
+              sessionName: false
+              className: false
+              sectionName: false
+        - if:
+            properties: { state: { const: unresolved } }
+            required: [state]
+          then:
+            required: [reason]
+            properties:
+              reason: { const: enrollment_unresolved }
+              sessionName: false
+              className: false
+              sectionName: false
+
+    NavigationState:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [available, unavailable, not_granted]
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            not: { required: [reason] }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            required: [reason]
+        - if:
+            properties: { state: { const: not_granted } }
+            required: [state]
+          then:
+            required: [reason]
+            properties: { reason: { const: permission_not_granted } }
+
+    Sections:
+      type: object
+      additionalProperties: false
+      required: [attendance, marks, results, fees, events]
+      properties:
+        attendance: { $ref: '#/components/schemas/NavigationState' }
+        marks: { $ref: '#/components/schemas/NavigationState' }
+        results: { $ref: '#/components/schemas/NavigationState' }
+        fees: { $ref: '#/components/schemas/NavigationState' }
+        events: { $ref: '#/components/schemas/NavigationState' }
+
+    FeeItem:
+      type: object
+      additionalProperties: false
+      required: [description, remainingAmount, currency, dueDate, dueStatus]
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 200
+        remainingAmount:
+          type: string
+          pattern: '^(?!0+\.00$)\d{1,12}\.\d{2}$'
+          description: Outstanding PKR amount supplied by Fees; strictly greater than 0.00. The portal never computes it.
+        currency:
+          type: string
+          const: PKR
+        dueDate:
+          type: string
+          format: date
+        dueStatus:
+          type: string
+          enum: [upcoming, overdue]
+
+    EventItem:
+      type: object
+      additionalProperties: false
+      required: [title, lifecycle]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        location:
+          type: string
+          minLength: 1
+          maxLength: 200
+        lifecycle:
+          type: string
+          enum: [published, postponed, cancelled]
+      description: For published and postponed events, startsAt is required and endsAt, when present, must be greater than or equal to startsAt; adapters enforce this cross-field invariant.
+      allOf:
+        - if:
+            properties: { lifecycle: { const: cancelled } }
+            required: [lifecycle]
+          then:
+            properties: { startsAt: false, endsAt: false }
+        - if:
+            properties: { lifecycle: { enum: [published, postponed] } }
+            required: [lifecycle]
+          then:
+            required: [startsAt]
+
+    FeeSummary:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [available, empty, unavailable, not_granted]
+        asOf:
+          type: string
+          format: date-time
+        totalCount:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: '#/components/schemas/FeeItem' }
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [items, totalCount]
+            properties:
+              totalCount: { minimum: 1 }
+            not: { required: [reason] }
+        - if:
+            properties: { state: { enum: [empty, unavailable, not_granted] } }
+            required: [state]
+          then:
+            properties: { items: false, totalCount: false }
+        - if:
+            properties: { state: { const: empty } }
+            required: [state]
+          then:
+            not: { required: [reason] }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            required: [reason]
+        - if:
+            properties: { state: { const: not_granted } }
+            required: [state]
+          then:
+            required: [reason]
+            properties:
+              reason: { const: permission_not_granted }
+              asOf: false
+
+    EventSummary:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [available, empty, unavailable, not_granted]
+        asOf:
+          type: string
+          format: date-time
+        totalCount:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: '#/components/schemas/EventItem' }
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [items, totalCount]
+            properties:
+              totalCount: { minimum: 1 }
+            not: { required: [reason] }
+        - if:
+            properties: { state: { enum: [empty, unavailable, not_granted] } }
+            required: [state]
+          then:
+            properties: { items: false, totalCount: false }
+        - if:
+            properties: { state: { const: empty } }
+            required: [state]
+          then:
+            not: { required: [reason] }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            required: [reason]
+        - if:
+            properties: { state: { const: not_granted } }
+            required: [state]
+          then:
+            required: [reason]
+            properties:
+              reason: { const: permission_not_granted }
+              asOf: false
+
+    HomeView:
+      type: object
+      additionalProperties: false
+      required: [viewer, context, sections, feeSummary, eventSummary]
+      properties:
+        viewer: { $ref: '#/components/schemas/Viewer' }
+        context: { $ref: '#/components/schemas/PortalContext' }
+        sections: { $ref: '#/components/schemas/Sections' }
+        feeSummary: { $ref: '#/components/schemas/FeeSummary' }
+        eventSummary: { $ref: '#/components/schemas/EventSummary' }
+      allOf:
+        - if:
+            properties:
+              context:
+                properties: { state: { const: active } }
+                required: [state]
+            required: [context]
+          then:
+            properties:
+              sections:
+                properties:
+                  attendance: { properties: { state: { enum: [available, not_granted] } } }
+                  marks: { properties: { state: { enum: [available, not_granted] } } }
+                  results: { properties: { state: { enum: [available, not_granted] } } }
+                  fees: { properties: { state: { enum: [available, not_granted] } } }
+                  events: { properties: { state: { enum: [available, not_granted] } } }
+        - if:
+            properties:
+              context:
+                properties: { state: { enum: [no_active_session, unresolved] } }
+                required: [state]
+            required: [context]
+          then:
+            properties:
+              sections:
+                properties:
+                  attendance: { properties: { state: { enum: [unavailable, not_granted] } } }
+                  marks: { properties: { state: { enum: [unavailable, not_granted] } } }
+                  results: { properties: { state: { enum: [unavailable, not_granted] } } }
+                  fees: { properties: { state: { enum: [available, not_granted] } } }
+                  events: { properties: { state: { enum: [unavailable, not_granted] } } }
+              eventSummary:
+                properties: { state: { enum: [unavailable, not_granted] } }
+        - if:
+            properties:
+              sections:
+                properties: { fees: { properties: { state: { const: not_granted } } } }
+            required: [sections]
+          then:
+            properties:
+              feeSummary: { properties: { state: { const: not_granted } } }
+        - if:
+            properties:
+              feeSummary:
+                properties: { state: { const: not_granted } }
+            required: [feeSummary]
+          then:
+            properties:
+              sections:
+                properties: { fees: { properties: { state: { const: not_granted } } } }
+        - if:
+            properties:
+              sections:
+                properties: { events: { properties: { state: { const: not_granted } } } }
+            required: [sections]
+          then:
+            properties:
+              eventSummary: { properties: { state: { const: not_granted } } }
+        - if:
+            properties:
+              eventSummary:
+                properties: { state: { const: not_granted } }
+            required: [eventSummary]
+          then:
+            properties:
+              sections:
+                properties: { events: { properties: { state: { const: not_granted } } } }
+
+    AttendanceEntry:
+      type: object
+      additionalProperties: false
+      required: [date, statusCode, statusLabel]
+      properties:
+        date: { type: string, format: date }
+        statusCode: { type: string, minLength: 1, maxLength: 50 }
+        statusLabel: { type: string, minLength: 1, maxLength: 100 }
+
+    AttendanceView:
+      type: object
+      additionalProperties: false
+      required: [context, state, retryable]
+      properties:
+        context: { $ref: '#/components/schemas/PortalContext' }
+        state:
+          type: string
+          enum: [available, empty, not_yet_available, unavailable]
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 400
+          items: { $ref: '#/components/schemas/AttendanceEntry' }
+        percentage:
+          type: string
+          pattern: '^(100(\.0{1,2})?|([0-9]|[1-9][0-9])(\.[0-9]{1,2})?)$'
+        asOf:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [entries, percentage]
+            properties: { retryable: { const: false } }
+        - if:
+            properties: { state: { enum: [empty, not_yet_available, unavailable] } }
+            required: [state]
+          then:
+            properties: { entries: false, percentage: false }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            properties: { retryable: { const: true } }
+        - if:
+            properties: { state: { enum: [available, empty, not_yet_available] } }
+            required: [state]
+          then:
+            properties: { retryable: { const: false } }
+        - if:
+            properties:
+              context:
+                properties: { state: { enum: [no_active_session, unresolved] } }
+                required: [state]
+            required: [context]
+          then:
+            properties: { state: { const: unavailable } }
+
+    MarkItem:
+      type: object
+      additionalProperties: false
+      required: [subjectName, assessmentName, score, total]
+      properties:
+        subjectName: { type: string, minLength: 1, maxLength: 100 }
+        assessmentName: { type: string, minLength: 1, maxLength: 100 }
+        score:
+          type: number
+          minimum: 0
+          description: Cross-field invariant score <= total; enforced by the adapter validator because JSON Schema cannot compare sibling numeric values.
+        total: { type: number, exclusiveMinimum: 0 }
+        gradeLabel: { type: string, minLength: 1, maxLength: 50 }
+
+    MarksView:
+      type: object
+      additionalProperties: false
+      required: [context, state, retryable]
+      properties:
+        context: { $ref: '#/components/schemas/PortalContext' }
+        state:
+          type: string
+          enum: [available, empty, not_yet_available, unavailable]
+        marks:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/MarkItem' }
+        asOf:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [marks]
+            properties: { retryable: { const: false } }
+        - if:
+            properties: { state: { enum: [empty, not_yet_available, unavailable] } }
+            required: [state]
+          then:
+            properties: { marks: false }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            properties: { retryable: { const: true } }
+        - if:
+            properties: { state: { enum: [available, empty, not_yet_available] } }
+            required: [state]
+          then:
+            properties: { retryable: { const: false } }
+        - if:
+            properties:
+              context:
+                properties: { state: { enum: [no_active_session, unresolved] } }
+                required: [state]
+            required: [context]
+          then:
+            properties: { state: { const: unavailable } }
+
+    ResultSubject:
+      type: object
+      additionalProperties: false
+      required: [subjectName, score, total]
+      properties:
+        subjectName: { type: string, minLength: 1, maxLength: 100 }
+        score:
+          type: number
+          minimum: 0
+          description: Cross-field invariant score <= total; enforced by the adapter validator.
+        total: { type: number, exclusiveMinimum: 0 }
+        gradeLabel: { type: string, minLength: 1, maxLength: 50 }
+
+    ResultView:
+      type: object
+      additionalProperties: false
+      required: [title, publishedAt, subjects]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100 }
+        termName: { type: string, minLength: 1, maxLength: 100 }
+        publishedAt: { type: string, format: date-time }
+        subjects:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ResultSubject' }
+        totalScore: { type: number, minimum: 0 }
+        totalMax: { type: number, exclusiveMinimum: 0 }
+        percentage:
+          type: string
+          pattern: '^(100(\.0{1,2})?|([0-9]|[1-9][0-9])(\.[0-9]{1,2})?)$'
+        gradeLabel: { type: string, minLength: 1, maxLength: 50 }
+        remarks: { type: string, maxLength: 500 }
+
+    ResultsView:
+      type: object
+      additionalProperties: false
+      required: [context, state, retryable]
+      properties:
+        context: { $ref: '#/components/schemas/PortalContext' }
+        state:
+          type: string
+          enum: [available, empty, not_yet_available, unavailable]
+        results:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/ResultView' }
+        asOf:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [results]
+            properties: { retryable: { const: false } }
+        - if:
+            properties: { state: { enum: [empty, not_yet_available, unavailable] } }
+            required: [state]
+          then:
+            properties: { results: false }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            properties: { retryable: { const: true } }
+        - if:
+            properties: { state: { enum: [available, empty, not_yet_available] } }
+            required: [state]
+          then:
+            properties: { retryable: { const: false } }
+        - if:
+            properties:
+              context:
+                properties: { state: { enum: [no_active_session, unresolved] } }
+                required: [state]
+            required: [context]
+          then:
+            properties: { state: { const: unavailable } }
+
+    FeeRemindersView:
+      type: object
+      additionalProperties: false
+      required: [context, state, retryable]
+      properties:
+        context: { $ref: '#/components/schemas/PortalContext' }
+        state:
+          type: string
+          enum: [available, empty, unavailable]
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/FeeItem' }
+        asOf:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [items]
+            properties: { retryable: { const: false } }
+        - if:
+            properties: { state: { enum: [empty, unavailable] } }
+            required: [state]
+          then:
+            properties: { items: false }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            properties: { retryable: { const: true } }
+        - if:
+            properties: { state: { enum: [available, empty] } }
+            required: [state]
+          then:
+            properties: { retryable: { const: false } }
+
+    EventRemindersView:
+      type: object
+      additionalProperties: false
+      required: [context, state, retryable]
+      properties:
+        context: { $ref: '#/components/schemas/PortalContext' }
+        state:
+          type: string
+          enum: [available, empty, unavailable]
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/EventItem' }
+        asOf:
+          type: string
+          format: date-time
+        retryable:
+          type: boolean
+        reason:
+          $ref: '#/components/schemas/ReasonCode'
+      allOf:
+        - if:
+            properties: { state: { const: available } }
+            required: [state]
+          then:
+            required: [items]
+            properties: { retryable: { const: false } }
+        - if:
+            properties: { state: { enum: [empty, unavailable] } }
+            required: [state]
+          then:
+            properties: { items: false }
+        - if:
+            properties: { state: { const: unavailable } }
+            required: [state]
+          then:
+            properties: { retryable: { const: true } }
+        - if:
+            properties: { state: { enum: [available, empty] } }
+            required: [state]
+          then:
+            properties: { retryable: { const: false } }
+        - if:
+            properties:
+              context:
+                properties: { state: { enum: [no_active_session, unresolved] } }
+                required: [state]
+            required: [context]
+          then:
+            properties: { state: { const: unavailable } }
+
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlationId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Short static summary safe for any caller.
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - unauthenticated
+            - forbidden
+            - not_a_student
+            - account_not_linked
+            - account_link_ambiguous
+            - enrollment_ended
+            - identity_unavailable
+            - audit_unavailable
+            - internal_error
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Optional static explanation. Never contains raw source data, validation internals, stack traces, student values, or secrets.
+        correlationId:
+          type: string
+          format: uuid

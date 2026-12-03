@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/admission-print-document.schema.json",
+  "title": "Admission Print Document Model",
+  "description": "The frozen model consumed by the shared document presentation to render one printable admission application. Values come from the recorded application and its current optional-step records only, never from a live fee or academic read, so a reprint cannot disagree with the submission (FR-022, FR-034).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "documentType",
+    "presentationVersion",
+    "applicationId",
+    "issuedAt",
+    "school",
+    "applicantValues",
+    "class",
+    "fee",
+    "submittedBy",
+    "submittedAt",
+    "optionalSteps"
+  ],
+  "properties": {
+    "documentType": { "const": "admission_application" },
+    "presentationVersion": { "type": "string", "minLength": 1 },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "issuedAt": { "type": "string", "format": "date-time" },
+    "school": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "brandingReference": { "type": "string" }
+      }
+    },
+    "applicantValues": {
+      "type": "object",
+      "description": "Labels and values exactly as submitted, in definition order. Keys are form-definition keys.",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "value"],
+        "properties": {
+          "label": { "type": "string" },
+          "value": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "class": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classId", "name"],
+      "properties": {
+        "classId": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "department": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["departmentId", "name"],
+      "properties": {
+        "departmentId": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "currency", "displayText"],
+      "properties": {
+        "status": { "type": "string", "enum": ["available", "unavailable"] },
+        "amount": { "type": ["number", "null"], "minimum": 0 },
+        "currency": { "type": "string", "enum": ["PKR"] },
+        "displayText": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Either the formatted amount or the explicit no-fee statement; never an estimate."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "available" } }, "required": ["status"] },
+          "then": { "required": ["amount"], "properties": { "amount": { "type": "number" } } },
+          "else": { "properties": { "amount": { "type": "null" } } }
+        }
+      ]
+    },
+    "submittedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "displayName"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "displayName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "submittedAt": { "type": "string", "format": "date-time" },
+    "optionalSteps": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stepKind", "status"],
+        "properties": {
+          "stepKind": { "type": "string", "enum": ["test", "interview"] },
+          "status": { "type": "string", "enum": ["Not Required", "Recorded"] },
+          "summary": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "value"],
+              "properties": {
+                "label": { "type": "string" },
+                "value": { "type": "string" }
+              }
+            }
+          },
+          "recordedBy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["displayName"],
+            "properties": { "displayName": { "type": "string" } }
+          },
+          "recordedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

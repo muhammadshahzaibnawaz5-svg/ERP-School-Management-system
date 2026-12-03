@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-settings-read.schema.json",
+  "title": "Student Portal Consumed Presentation Settings",
+  "description": "Owned by Settings. Supplies the school time zone, base locale, and PKR currency convention used by the portal for the seven-day event window and for presentation. The portal introduces no new locale rule.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "timeZone", "locale", "currency"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "timeZone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "IANA time zone used for the event reminder window and local date/time presentation."
+    },
+    "locale": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 35,
+      "description": "Approved base locale for number, date, and currency presentation."
+    },
+    "currency": { "const": "PKR" }
+  }
+}

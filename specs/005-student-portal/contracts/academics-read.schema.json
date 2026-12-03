@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-academics-read.schema.json",
+  "title": "Student Portal Consumed Academics Read Models",
+  "description": "Owned by Academics. The portal consumes the active academic context, approved attendance, approved marks, and published results. Unapproved attendance or marks and unpublished results must never cross this boundary.",
+  "oneOf": [
+    { "$ref": "#/$defs/AcademicContext" },
+    { "$ref": "#/$defs/AttendanceReadModel" },
+    { "$ref": "#/$defs/MarksReadModel" },
+    { "$ref": "#/$defs/ResultsReadModel" }
+  ],
+  "$defs": {
+    "AcademicContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "state", "asOf"],
+      "properties": {
+        "kind": { "const": "academicContext" },
+        "contractVersion": { "const": "1.0" },
+        "state": {
+          "type": "string",
+          "enum": ["active", "no_active_session", "enrollment_ended", "unresolved"]
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["source_unavailable", "missing_enrollment", "multiple_enrollments"],
+          "description": "Required when state = unresolved."
+        },
+        "activeSession": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sessionId", "name", "startsOn", "endsOn"],
+          "properties": {
+            "sessionId": { "type": "string", "format": "uuid" },
+            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "startsOn": { "type": "string", "format": "date" },
+            "endsOn": { "type": "string", "format": "date", "description": "Cross-field invariant: endsOn >= startsOn; enforced by the portal adapter because JSON Schema cannot compare sibling date values." }
+          }
+        },
+        "enrollment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["className"],
+          "properties": {
+            "className": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "sectionName": { "type": "string", "minLength": 1, "maxLength": 100 }
+          }
+        },
+        "endedReason": {
+          "type": "string",
+          "enum": ["left", "graduated", "transferred", "completed"]
+        },
+        "asOf": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "state": { "const": "active" } },
+            "required": ["state"]
+          },
+          "then": {
+            "required": ["activeSession", "enrollment"],
+            "not": { "required": ["reason"] },
+            "properties": { "endedReason": false }
+          }
+        },
+        {
+          "if": {
+            "properties": { "state": { "const": "no_active_session" } },
+            "required": ["state"]
+          },
+          "then": {
+            "not": { "required": ["activeSession"] },
+            "properties": { "endedReason": false, "reason": false }
+          }
+        },
+        {
+          "if": {
+            "properties": { "state": { "const": "enrollment_ended" } },
+            "required": ["state"]
+          },
+          "then": {
+            "required": ["endedReason"],
+            "not": { "required": ["activeSession"] },
+            "properties": { "reason": false }
+          }
+        },
+        {
+          "if": {
+            "properties": { "state": { "const": "unresolved" } },
+            "required": ["state"]
+          },
+          "then": {
+            "required": ["reason"],
+            "not": { "required": ["activeSession"] },
+            "properties": { "enrollment": false, "endedReason": false }
+          }
+        }
+      ]
+    },
+
+    "AttendanceReadModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "state", "sessionId", "sessionName", "asOf"],
+      "properties": {
+        "kind": { "const": "attendance" },
+        "contractVersion": { "const": "1.0" },
+        "state": {
+          "type": "string",
+          "enum": ["available", "empty", "not_yet_available"]
+        },
+        "sessionId": { "type": "string", "format": "uuid" },
+        "sessionName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 400,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["date", "statusCode", "statusLabel"],
+            "properties": {
+              "date": { "type": "string", "format": "date" },
+              "statusCode": { "type": "string", "minLength": 1, "maxLength": 50 },
+              "statusLabel": { "type": "string", "minLength": 1, "maxLength": 100 }
+            }
+          }
+        },
+        "percentage": {
+          "type": "string",
+          "pattern": "^(100(\\.0{1,2})?|([0-9]|[1-9][0-9])(\\.[0-9]{1,2})?)$",
+          "description": "Supplied by Academics. The portal never recalculates it."
+        },
+        "asOf": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "state": { "const": "available" } },
+            "required": ["state"]
+          },
+          "then": { "required": ["entries", "percentage"] }
+        },
+        {
+          "if": {
+            "properties": { "state": { "enum": ["empty", "not_yet_available"] } },
+            "required": ["state"]
+          },
+          "then": {
+            "properties": { "entries": false, "percentage": false }
+          }
+        }
+      ]
+    },
+
+    "MarksReadModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "state", "sessionId", "sessionName", "asOf"],
+      "properties": {
+        "kind": { "const": "marks" },
+        "contractVersion": { "const": "1.0" },
+        "state": {
+          "type": "string",
+          "enum": ["available", "empty", "not_yet_available"]
+        },
+        "sessionId": { "type": "string", "format": "uuid" },
+        "sessionName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "marks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subjectName", "assessmentName", "score", "total"],
+            "properties": {
+              "subjectName": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "assessmentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "score": { "type": "number", "minimum": 0, "description": "Cross-field invariant: score <= total; enforced by the portal adapter." },
+              "total": { "type": "number", "exclusiveMinimum": 0 },
+              "gradeLabel": { "type": "string", "minLength": 1, "maxLength": 50 }
+            }
+          }
+        },
+        "asOf": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "state": { "const": "available" } },
+            "required": ["state"]
+          },
+          "then": { "required": ["marks"] }
+        },
+        {
+          "if": {
+            "properties": { "state": { "enum": ["empty", "not_yet_available"] } },
+            "required": ["state"]
+          },
+          "then": { "properties": { "marks": false } }
+        }
+      ]
+    },
+
+    "ResultsReadModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "state", "sessionId", "sessionName", "asOf"],
+      "properties": {
+        "kind": { "const": "results" },
+        "contractVersion": { "const": "1.0" },
+        "state": {
+          "type": "string",
+          "enum": ["published", "empty", "not_yet_available"]
+        },
+        "sessionId": { "type": "string", "format": "uuid" },
+        "sessionName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "results": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "publishedAt", "subjects"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "termName": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "publishedAt": { "type": "string", "format": "date-time" },
+              "subjects": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["subjectName", "score", "total"],
+                  "properties": {
+                    "subjectName": { "type": "string", "minLength": 1, "maxLength": 100 },
+                    "score": { "type": "number", "minimum": 0, "description": "Cross-field invariant: score <= total; enforced by the portal adapter." },
+                    "total": { "type": "number", "exclusiveMinimum": 0 },
+                    "gradeLabel": { "type": "string", "minLength": 1, "maxLength": 50 }
+                  }
+                }
+              },
+              "totalScore": { "type": "number", "minimum": 0, "description": "Cross-field invariant when both totals are supplied: totalScore <= totalMax; enforced by the portal adapter." },
+              "totalMax": { "type": "number", "exclusiveMinimum": 0 },
+              "percentage": {
+                "type": "string",
+                "pattern": "^(100(\\.0{1,2})?|([0-9]|[1-9][0-9])(\\.[0-9]{1,2})?)$",
+                "description": "Supplied by Academics. The portal never calculates rank, position, or percentage."
+              },
+              "gradeLabel": { "type": "string", "minLength": 1, "maxLength": 50 },
+              "remarks": { "type": "string", "maxLength": 500 }
+            }
+          }
+        },
+        "asOf": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "state": { "const": "published" } },
+            "required": ["state"]
+          },
+          "then": { "required": ["results"] }
+        },
+        {
+          "if": {
+            "properties": { "state": { "enum": ["empty", "not_yet_available"] } },
+            "required": ["state"]
+          },
+          "then": { "properties": { "results": false } }
+        }
+      ]
+    }
+  }
+}

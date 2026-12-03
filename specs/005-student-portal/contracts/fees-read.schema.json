@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-fees-read.schema.json",
+  "title": "Student Portal Consumed Fee Reminders Read Model",
+  "description": "Owned by Fees. The portal consumes the student's current outstanding fee items as informational reminders. No payment, bill, receipt, adjustment, waiver, or discount field is allowed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "state", "asOf"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "state": {
+      "type": "string",
+      "enum": ["available", "empty"]
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "remainingAmount", "currency", "dueDate", "dueStatus"],
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "remainingAmount": {
+            "type": "string",
+            "pattern": "^(?!0+\\.00$)\\d{1,12}\\.\\d{2}$",
+            "description": "Decimal PKR amount supplied by Fees, strictly greater than 0.00. The source returns state=empty when nothing is outstanding. The portal formats but never computes it."
+          },
+          "currency": { "const": "PKR" },
+          "dueDate": { "type": "string", "format": "date" },
+          "dueStatus": {
+            "type": "string",
+            "enum": ["upcoming", "overdue"],
+            "description": "Supplied by Fees. The portal never compares dates or computes overdue state."
+          }
+        }
+      }
+    },
+    "asOf": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "state": { "const": "available" } },
+        "required": ["state"]
+      },
+      "then": { "required": ["items"] }
+    },
+    {
+      "if": {
+        "properties": { "state": { "const": "empty" } },
+        "required": ["state"]
+      },
+      "then": { "properties": { "items": false } }
+    }
+  ]
+}

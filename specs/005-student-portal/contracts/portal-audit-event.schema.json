@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-audit-event.schema.json",
+  "title": "Student Portal Audit Event",
+  "description": "Append-only evidence for one portal read, denial, or ended-enrollment revocation. Identifiers, state, and outcomes only; no student name, amount, score, attendance status, or event title is ever included. Authentication-boundary sign-in, sign-out, expiry, failure, and lockout events are owned by that boundary and reused rather than duplicated here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "occurredAt", "actorUserId", "contextId", "action", "outcome", "correlationId"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "actorUserId": { "type": "string", "format": "uuid" },
+    "contextId": { "type": "string", "format": "uuid" },
+    "studentId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Required for portal.read after identity resolution. Present for a denial only when identity resolved before denial; absent for not_linked, ambiguous, or non-student denials."
+    },
+    "action": {
+      "type": "string",
+      "enum": ["portal.read", "portal.access.denied", "portal.access.revoked"]
+    },
+    "section": {
+      "type": "string",
+      "enum": ["home", "attendance", "marks", "results", "fees", "events"]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["success", "denied", "unavailable", "revoked"]
+    },
+    "reasonCode": {
+      "type": "string",
+      "enum": [
+        "no_active_session",
+        "enrollment_unresolved",
+        "source_unavailable",
+        "contract_invalid",
+        "permission_not_granted",
+        "account_not_linked",
+        "account_link_ambiguous",
+        "enrollment_ended",
+        "not_a_student",
+        "audit_unavailable"
+      ]
+    },
+    "sectionState": {
+      "type": "string",
+      "enum": ["available", "empty", "not_yet_available", "unavailable", "denied", "not_granted"],
+      "description": "For a section read, the resulting section state. For section=home, the overall home shell state; independent summary outcomes are carried in summaryStates."
+    },
+    "summaryStates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fees", "events"],
+      "description": "Required only for a home read. Each summary records its own state so one unavailable summary does not obscure another.",
+      "properties": {
+        "fees": {
+          "type": "string",
+          "enum": ["available", "empty", "unavailable", "not_granted"]
+        },
+        "events": {
+          "type": "string",
+          "enum": ["available", "empty", "unavailable", "not_granted"]
+        }
+      }
+    },
+    "correlationId": { "type": "string", "format": "uuid" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "action": { "const": "portal.read" } },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["studentId", "section", "sectionState"],
+        "properties": { "outcome": { "enum": ["success", "unavailable"] } }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": { "const": "portal.read" },
+          "section": { "const": "home" }
+        },
+        "required": ["action", "section"]
+      },
+      "then": {
+        "required": ["summaryStates"],
+        "properties": {
+          "outcome": { "const": "success" },
+          "sectionState": { "const": "available" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": { "const": "portal.read" },
+          "section": { "enum": ["attendance", "marks", "results", "fees", "events"] }
+        },
+        "required": ["action", "section"]
+      },
+      "then": { "not": { "required": ["summaryStates"] } }
+    },
+    {
+      "if": {
+        "properties": { "action": { "const": "portal.access.denied" } },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["reasonCode"],
+        "properties": { "outcome": { "const": "denied" } },
+        "not": { "required": ["summaryStates"] }
+      }
+    },
+    {
+      "if": {
+        "properties": { "action": { "const": "portal.access.revoked" } },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["reasonCode"],
+        "properties": {
+          "outcome": { "const": "revoked" },
+          "reasonCode": { "const": "enrollment_ended" }
+        },
+        "not": { "required": ["summaryStates"] }
+      }
+    }
+  ]
+}

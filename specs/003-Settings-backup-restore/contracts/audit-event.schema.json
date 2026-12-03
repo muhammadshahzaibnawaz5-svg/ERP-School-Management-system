@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/schemas/audit-event.schema.json",
+  "title": "Backup and Restore Audit Event",
+  "description": "Append-only, privacy-minimized evidence of a backup or restoration request, decision, transition, denial, failure, or outcome. Events are immutable and undeletable through the application. Payloads must never contain secrets, keys, storage paths, private file names, SQL, or backed-up contents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "actor", "action", "outcome", "correlationId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic ordering within the control database."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server clock at the transition this event proves."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["user", "system", "recovery"] },
+        "userId": { "type": ["string", "null"], "format": "uuid" },
+        "displayName": {
+          "type": ["string", "null"],
+          "maxLength": 120,
+          "description": "Safe display label captured at event time; null when unavailable."
+        }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "backup.requested",
+        "backup.confirmed",
+        "backup.declined",
+        "backup.started",
+        "backup.transitioned",
+        "backup.succeeded",
+        "backup.failed",
+        "backup.interrupted",
+        "backup.rejected",
+        "backup.denied",
+        "restore.requested",
+        "restore.confirmed",
+        "restore.declined",
+        "restore.started",
+        "restore.transitioned",
+        "restore.succeeded",
+        "restore.failed",
+        "restore.interrupted",
+        "restore.rejected",
+        "restore.denied",
+        "restore.recovery_required",
+        "restore.recovered",
+        "recovery.lock_released",
+        "audit.history_viewed",
+        "audit.access_denied"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "allowed",
+        "denied",
+        "started",
+        "succeeded",
+        "failed",
+        "interrupted",
+        "declined",
+        "rejected",
+        "recovery_required"
+      ]
+    },
+    "contextId": { "type": ["string", "null"], "format": "uuid" },
+    "operationKind": { "type": ["string", "null"], "enum": ["backup", "restore", null] },
+    "operationId": { "type": ["string", "null"], "format": "uuid" },
+    "recoveryPointId": { "type": ["string", "null"], "format": "uuid" },
+    "scopePolicyVersion": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "description": "Inventory version reference, so later reviewers can tell which approved scope applied."
+    },
+    "reasonCode": {
+      "type": ["string", "null"],
+      "enum": [
+        "permission_denied",
+        "confirmation_expired",
+        "confirmation_invalidated",
+        "confirmation_consumed",
+        "scope_unavailable",
+        "scope_changed",
+        "policy_unavailable",
+        "recovery_point_ineligible",
+        "integrity_failed",
+        "incompatible_version",
+        "conflict_active_operation",
+        "capture_failed",
+        "encryption_failed",
+        "staging_failed",
+        "verification_failed",
+        "cutover_failed",
+        "history_unavailable",
+        "recovery_required",
+        null
+      ]
+    },
+    "reasonText": {
+      "type": ["string", "null"],
+      "minLength": 10,
+      "maxLength": 500,
+      "description": "Restoration reason supplied by the initiating user. Present only for restore events that require a reason; never copied into operational logs."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Shared with the API response and structured logs so an alert can be tied to the failed transition."
+    },
+    "privacyContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Non-identifying context. No record values, file names, paths, or infrastructure details.",
+      "properties": {
+        "stage": {
+          "type": ["string", "null"],
+          "enum": [
+            "confirmation",
+            "validation",
+            "capture",
+            "encryption",
+            "sealing",
+            "staging",
+            "verification",
+            "cutover",
+            null
+          ]
+        },
+        "check": {
+          "type": ["string", "null"],
+          "enum": [
+            "manifest_signature",
+            "artifact_present",
+            "artifact_length",
+            "artifact_digest",
+            "ciphertext_authenticity",
+            "dump_readable",
+            "table_completeness",
+            "table_digest",
+            "referential_integrity",
+            "migration_compatibility",
+            "post_restore_equality",
+            null
+          ]
+        },
+        "changedFact": {
+          "type": ["string", "null"],
+          "enum": ["permission", "scope_policy", "recovery_point_eligibility", "impact", "target_context", null]
+        },
+        "fromState": { "type": ["string", "null"], "maxLength": 32 },
+        "toState": { "type": ["string", "null"], "maxLength": 32 },
+        "groupCounts": {
+          "type": ["object", "null"],
+          "additionalProperties": { "type": "integer", "minimum": 0 },
+          "description": "Per-group item counts already approved for display in the scope summary. Never row contents."
+        }
+      }
+    },
+    "evidenceFailure": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["alerted"],
+      "properties": {
+        "alerted": {
+          "const": true,
+          "description": "A correlated privacy-safe operational alert was emitted for an audit-writer failure."
+        },
+        "alertCorrelationId": { "type": ["string", "null"], "format": "uuid" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "A successful event must identify the operation it concludes.",
+      "if": { "properties": { "outcome": { "const": "succeeded" } }, "required": ["outcome"] },
+      "then": { "required": ["operationId"] }
+    },
+    {
+      "description": "Once restoration has begun, the selected recovery point is part of the evidence. Denials and pre-selection rejections may omit it because no point was established.",
+      "if": {
+        "properties": {
+          "operationKind": { "const": "restore" },
+          "outcome": { "enum": ["started", "succeeded", "failed", "interrupted", "recovery_required"] }
+        },
+        "required": ["operationKind", "outcome"]
+      },
+      "then": { "required": ["recoveryPointId"] }
+    },
+    {
+      "description": "A non-successful outcome must carry a safe reason code.",
+      "if": { "properties": { "outcome": { "enum": ["denied", "rejected", "failed", "interrupted"] } }, "required": ["outcome"] },
+      "then": { "required": ["reasonCode"] }
+    }
+  ]
+}

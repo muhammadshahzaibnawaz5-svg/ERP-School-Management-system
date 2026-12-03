@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/schemas/scope-policy.schema.json",
+  "title": "Approved Backup Scope Policy",
+  "description": "Externally approved inventory of every persistent record group and private-file group required to restore the school context consistently. This feature reads and enforces the policy; it does not define individual entries, approve changes, or expose policy editing. Membership is never supplied by an API caller. A version reference is stored on each recovery point so a later reviewer can tell which inventory applied.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "approvedAt", "approvedBy", "digestAlgorithm", "recordGroups", "fileGroups"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Immutable version label. A change produces a new version; versions are never edited in place."
+    },
+    "approvedAt": { "type": "string", "format": "date-time" },
+    "approvedBy": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Approving body or role. Recorded for traceability only; it grants no capability in this feature."
+    },
+    "supersedes": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "description": "Prior version this one replaces, if any."
+    },
+    "digestAlgorithm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "rowCanonicalization"],
+      "properties": {
+        "hash": { "const": "sha256" },
+        "rowCanonicalization": {
+          "const": "json-sorted-keys-utf8-null-token-v1",
+          "description": "Rows are serialized as JSON with sorted keys, UTF-8 encoding, a single null token, and no whitespace, then hashed in a deterministic primary-key order and concatenated. Fixing this makes capture and restore digests comparable across releases."
+        }
+      }
+    },
+    "recordGroups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "tables"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$",
+            "description": "Stable group identifier used in manifests, audit evidence, and scope summaries."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Human-readable inventory summary line shown at confirmation. Must not disclose record contents."
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "maxLength": 128, "pattern": "^[a-z_][a-z0-9_]*$" },
+            "description": "Physical tables in the approved inventory. Table names are policy data, not API input."
+          },
+          "ordering": {
+            "type": "string",
+            "enum": ["primary_key_ascending"],
+            "default": "primary_key_ascending",
+            "description": "Deterministic order used for content digests."
+          }
+        }
+      }
+    },
+    "fileGroups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "storageGroup"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9_]+$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "storageGroup": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Logical private-file group owned by the file-store adapter. No path, bucket, or provider name is part of product behavior."
+          },
+          "requiredForConsistency": {
+            "type": "boolean",
+            "default": true,
+            "description": "When true the group must be present and verified for the recovery point to be complete."
+          }
+        }
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 128 },
+      "description": "Groups deliberately outside the inventory, and it MUST list control-plane and audit storage because those records must survive a restore rather than be replaced by it. Any excluded group must never be captured; presence would contradict the approved policy.",
+      "default": []
+    }
+  }
+}

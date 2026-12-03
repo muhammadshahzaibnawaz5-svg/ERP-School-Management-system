@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-identity-read.schema.json",
+  "title": "Student Portal Consumed Identity Read Model",
+  "description": "Owned by the existing identity boundary. The portal consumes exactly one active account-to-student link for the authenticated user and active school context. The portal never creates, edits, infers, or accepts this mapping from a caller.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "state"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "state": {
+      "type": "string",
+      "enum": ["linked", "not_linked", "ambiguous"],
+      "description": "linked = exactly one active link; not_linked = zero active links; ambiguous = more than one active link."
+    },
+    "student": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["studentId", "displayName"],
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Opaque immutable student identifier used only for source calls. Never accepted from a caller and never returned by the portal API."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The student's own display name. Never written to logs or audit payloads."
+        },
+        "studentNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Optional display identifier supplied by the identity boundary."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "state": { "const": "linked" } },
+        "required": ["state"]
+      },
+      "then": { "required": ["student"] }
+    },
+    {
+      "if": {
+        "properties": { "state": { "enum": ["not_linked", "ambiguous"] } },
+        "required": ["state"]
+      },
+      "then": { "not": { "required": ["student"] } }
+    }
+  ]
+}

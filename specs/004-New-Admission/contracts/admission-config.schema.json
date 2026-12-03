@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/admission-config.schema.json",
+  "title": "Consumed Admission Configuration",
+  "description": "Configuration consumed, never owned, by the admission feature: form definition (which fields and rules), class/department options, optional-step definitions, and print presentation version. Owners: form and step definitions by the admission configuration owner; classes and departments by Academics; fees by Fees; presentation by Documents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formDefinition", "classOptions", "stepDefinitions", "printPresentation"],
+  "properties": {
+    "formDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "fields", "duplicateFields"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label", "type", "required"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "label": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "enum": ["text", "number", "date", "select", "phone", "identity"] },
+              "required": { "type": "boolean" },
+              "normalization": { "type": "string", "enum": ["none", "trim", "uppercase", "digits_only", "name_fold"] },
+              "maxLength": { "type": "integer", "minimum": 1 },
+              "pattern": { "type": "string" },
+              "options": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "duplicateFields": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["identityNumberKey", "nameKey", "dateOfBirthKey", "contactKey"],
+          "description": "Which definition keys feed duplicate comparison. All four keys are required so FR-010 duplicate detection can never be silently disabled; a configuration missing any key is rejected as a definition error.",
+          "properties": {
+            "identityNumberKey": { "type": "string" },
+            "nameKey": { "type": "string" },
+            "dateOfBirthKey": { "type": "string" },
+            "contactKey": { "type": "string" }
+          }
+        }
+      }
+    },
+    "classOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "classes"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "classes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["classId", "name", "departments", "fee"],
+            "properties": {
+              "classId": { "type": "string", "format": "uuid" },
+              "name": { "type": "string", "minLength": 1 },
+              "departments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["departmentId", "name"],
+                  "properties": {
+                    "departmentId": { "type": "string", "format": "uuid" },
+                    "name": { "type": "string", "minLength": 1 }
+                  }
+                }
+              },
+              "fee": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "currency"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["available", "unavailable"] },
+                  "amount": { "type": ["number", "null"], "minimum": 0 },
+                  "currency": { "type": "string", "enum": ["PKR"] }
+                },
+                "allOf": [
+                  {
+                    "if": { "properties": { "status": { "const": "available" } }, "required": ["status"] },
+                    "then": { "required": ["amount"], "properties": { "amount": { "type": "number" } } },
+                    "else": { "properties": { "amount": { "type": "null" } } }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "stepDefinitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "steps"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "steps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["test", "interview"],
+          "properties": {
+            "test": { "$ref": "#/$defs/stepDefinition" },
+            "interview": { "$ref": "#/$defs/stepDefinition" }
+          }
+        }
+      }
+    },
+    "printPresentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "brandingReference": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "stepDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label", "type", "required"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "label": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "enum": ["text", "number", "date", "select"] },
+              "required": { "type": "boolean" },
+              "maxLength": { "type": "integer", "minimum": 1 },
+              "options": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

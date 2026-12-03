@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/schemas/backup-manifest.schema.json",
+  "title": "Recovery Point Manifest",      "description": "Signed, technology-agnostic evidence describing one recovery point. Stored encrypted alongside the artifacts and used to decide restoration eligibility. Contains no record contents, private file names, storage credentials, or key material. Private file blobs are content-addressed and summarized per group rather than listed individually, so a recovery point with many files stays a bounded document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formatVersion",
+    "recoveryPointId",
+    "backupOperationId",
+    "contextId",
+    "scopePolicyVersion",
+    "migrationVersion",
+    "capturedAt",
+    "sealedAt",
+    "encryption",
+    "artifacts",
+    "recordGroups",
+    "fileGroups",
+    "totals",
+    "signer"
+  ],
+  "properties": {
+    "formatVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "Manifest format version. A version the reader does not know is treated as incompatible, not guessed."
+    },
+    "recoveryPointId": { "type": "string", "format": "uuid" },
+    "backupOperationId": { "type": "string", "format": "uuid" },
+    "contextId": { "type": "string", "format": "uuid" },
+    "scopePolicyVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Version of the approved inventory used at capture; must equal the version re-read at restore."
+    },
+    "migrationVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Application schema version at capture. Equality with the target is required for compatibility."
+    },
+    "capturedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instant of the exported database snapshot, not the artifact write time."
+    },
+    "sealedAt": { "type": "string", "format": "date-time" },
+    "encryption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "keyWrap", "aadTemplate"],
+      "properties": {
+        "algorithm": { "const": "aes-256-gcm" },
+        "keyWrap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "kekKeyId", "wrappedDataKey", "wrapNonce"],
+          "properties": {
+            "algorithm": { "const": "aes-256-gcm-keywrap" },
+            "kekKeyId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Identifier of the approved key-encryption key. Never the key itself."
+            },
+            "wrappedDataKey": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "description": "Data key wrapped by the KEK. Only usable by a holder of KEK access."
+            },
+            "wrapNonce": { "type": "string", "contentEncoding": "base64" }
+          }
+        },
+        "aadTemplate": {
+          "const": "{recoveryPointId}:{artifactRole}:{formatVersion}",
+          "description": "Associated data binding each artifact to its recovery point, role, and format version so artifacts cannot be substituted between recovery points."
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "storeKey", "sha256", "byteLength", "nonce"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["database_dump", "manifest"]
+          },
+          "storeKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,              "description": "Store-relative key for the database dump or manifest artifact. Must not be a public URL and must not encode a private file name. Private file blobs are addressed by plaintext digest under the sealed prefix and covered by fileGroups; they are not listed here."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Digest of the ciphertext as stored."
+          },
+          "byteLength": { "type": "integer", "minimum": 0 },
+          "nonce": { "type": "string", "contentEncoding": "base64" },
+          "tocDigest": {
+            "type": ["string", "null"],
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 of normalized `pg_restore --list` output. Database dump only."
+          }
+        }
+      }
+    },
+    "recordGroups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["groupId", "label", "rowCount", "contentDigest"],
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Identifier from the approved scope policy, not a table name supplied by a caller."
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "rowCount": { "type": "integer", "minimum": 0 },
+          "contentDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 over the canonical ordered row serialization of the group as of the snapshot."
+          }
+        }
+      }
+    },
+    "fileGroups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["groupId", "label", "fileCount", "totalBytes", "digestScope", "contentDigest"],
+        "properties": {
+          "groupId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "fileCount": { "type": "integer", "minimum": 0 },
+          "totalBytes": { "type": "integer", "minimum": 0 },
+          "digestScope": {
+            "const": "plaintext_sha256_length",
+            "description": "File integrity is proven by AEAD verification of each blob (authenticating ciphertext) plus equality of the group digest recomputed from decrypted plaintext. Ciphertext digests are not recorded per file because the GCM tag with recovery-point-bound associated data already authenticates each blob."
+          },
+          "contentDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 over the sorted (plaintext sha256, plaintext byteLength) pairs of the group's files. File names and paths are not recorded."
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recordRows", "files", "fileBytes", "artifactBytes"],
+      "properties": {
+        "recordRows": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0 },
+        "fileBytes": { "type": "integer", "minimum": 0 },
+        "artifactBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "signer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "keyId", "signature"],
+      "properties": {
+        "algorithm": { "const": "ed25519" },
+        "keyId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "signature": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "Signature over the canonical JSON of this manifest with the signature field removed."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "A sealed manifest must describe exactly one database dump.",
+      "properties": {
+        "artifacts": {
+          "contains": {
+            "properties": { "role": { "const": "database_dump" } },
+            "required": ["role"]
+          }
+        }
+      }
+    },
+    {
+      "description": "A sealed manifest must describe exactly one signed manifest artifact in addition to the dump.",
+      "properties": {
+        "artifacts": {
+          "contains": {
+            "properties": { "role": { "const": "manifest" } },
+            "required": ["role"]
+          }
+        }
+      }
+    }
+  ]
+}

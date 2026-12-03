@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/admission-audit-event.schema.json",
+  "title": "Admission Audit Event",
+  "description": "Append-only evidence for one admission action. Applicant field values are never included; the application is referenced by identity and the action's proof (match-set digest, document digest) is recorded instead (FR-024, FR-027).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "actor", "action", "contextId", "outcome", "correlationId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "kind"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "displayName": { "type": "string" },
+        "kind": { "type": "string", "enum": ["user", "system"] }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "admission.application.submitted",
+        "admission.application.replayed",
+        "admission.application.submit_rejected",
+        "admission.application.submit_denied",
+        "admission.application.duplicate_acknowledged",
+        "admission.application.viewed",
+        "admission.optional_step.recorded",
+        "admission.optional_step.superseded",
+        "admission.optional_step.denied",
+        "admission.application.print_issued",
+        "admission.application.print_failed",
+        "admission.print.denied",
+        "admission.history.viewed",
+        "admission.history.denied"
+      ]
+    },
+    "contextId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": ["string", "null"], "format": "uuid" },
+    "stepKind": { "type": ["string", "null"], "enum": ["test", "interview", null] },
+    "outcome": {
+      "type": "string",
+      "enum": ["allowed", "denied", "succeeded", "rejected", "failed", "unavailable"]
+    },
+    "reasonCode": {
+      "type": ["string", "null"],
+      "enum": [
+        null,
+        "validation_failed",
+        "definition_changed",
+        "option_unavailable",
+        "duplicate_acknowledgement_required",
+        "duplicate_acknowledgement_invalid",
+        "duplicate_match_set_changed",
+        "application_not_submitted",
+        "application_not_found",
+        "step_not_permitted",
+        "concurrent_step_record",
+        "reason_required",
+        "print_presentation_unavailable",
+        "print_render_failed",
+        "history_unavailable",
+        "permission_denied",
+        "audit_unavailable"
+      ]
+    },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "privacyContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Non-identifying proof values only. No applicant values, no document content, no secrets.",
+      "properties": {
+        "formDefinitionVersion": { "type": "string" },
+        "stepDefinitionVersion": { "type": "string" },
+        "printPresentationVersion": { "type": "string" },
+        "matchSetDigest": { "type": "string", "description": "Hex SHA-256 of the acknowledged duplicate match set." },
+        "documentDigest": { "type": "string", "description": "Hex SHA-256 of a rendered print document." },
+        "printRecordId": { "type": "string", "format": "uuid" },
+        "stepRecordId": { "type": "string", "format": "uuid" }
+      }
+    }
+  }
+}

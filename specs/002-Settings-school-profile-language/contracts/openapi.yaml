@@ -1,0 +1,353 @@
+openapi: 3.1.0
+info:
+  title: School Profile and Language API
+  version: 1.0.0
+  description: |
+    Server-authoritative SET-02/SET-03 contracts for one School Profile,
+    school-wide language configuration, and self-service user language preference.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: School Profile
+    description: Read and atomically replace the active school's governed profile.
+  - name: Language Configuration
+    description: Read and atomically replace school-wide enabled/default language settings.
+  - name: Personal Language
+    description: Read and atomically replace only the authenticated user's preference.
+
+paths:
+  /settings/school-profile:
+    get:
+      tags: [School Profile]
+      operationId: getSchoolProfile
+      summary: Read current or empty School Profile
+      responses:
+        '200':
+          description: Current or empty profile representation
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SchoolProfileView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    put:
+      tags: [School Profile]
+      operationId: replaceSchoolProfile
+      summary: Atomically replace School Profile
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceSchoolProfileRequest' }
+      responses:
+        '200':
+          description: Updated profile
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SchoolProfileView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/StaleRevision' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/SaveUnavailable' }
+
+  /settings/language-configuration:
+    get:
+      tags: [Language Configuration]
+      operationId: getLanguageConfiguration
+      summary: Read school language configuration and governed catalog
+      responses:
+        '200':
+          description: Current school language configuration and catalog readiness
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LanguageConfigurationView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    put:
+      tags: [Language Configuration]
+      operationId: replaceLanguageConfiguration
+      summary: Atomically replace school enabled/default language configuration
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceLanguageConfigurationRequest' }
+      responses:
+        '200':
+          description: Updated language configuration
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LanguageConfigurationView' }
+        '400': { $ref: '#/components/responses/InvalidLanguageConfiguration' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/StaleRevision' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/SaveUnavailable' }
+
+  /me/language-preference:
+    get:
+      tags: [Personal Language]
+      operationId: getMyLanguagePreference
+      summary: Read own stored and effective language
+      responses:
+        '200':
+          description: Own preference, effective language, and school-enabled choices
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserLanguageView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    put:
+      tags: [Personal Language]
+      operationId: replaceMyLanguagePreference
+      summary: Replace only the authenticated user's preference
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceUserLanguagePreferenceRequest' }
+      responses:
+        '200':
+          description: Updated own preference and effective language
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserLanguageView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LanguageUnavailable' }
+        '412': { $ref: '#/components/responses/StaleRevision' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '503': { $ref: '#/components/responses/SaveUnavailable' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IfMatch:
+      in: header
+      name: If-Match
+      required: true
+      description: Strong ETag from the latest GET; revision-zero representation is used before first save.
+      schema: { type: string }
+
+  headers:
+    ETag:
+      description: Strong opaque revision tag for conditional replacement.
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Forbidden:
+      description: Authenticated but administrative operation not authorized
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    ValidationError:
+      description: Invalid profile or preference request
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    InvalidLanguageConfiguration:
+      description: English/default/catalog/readiness invariant failed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    PreconditionRequired:
+      description: If-Match is required
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    StaleRevision:
+      description: Resource changed since it was read
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    LanguageUnavailable:
+      description: Requested personal language is not currently available
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    DependencyUnavailable:
+      description: Current governed definition/catalog cannot be verified
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    SaveUnavailable:
+      description: Persistence or required audit write did not complete
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+
+  schemas:
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlationId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - AUTH_REQUIRED
+            - FORBIDDEN
+            - VALIDATION_ERROR
+            - INVALID_LANGUAGE_CONFIGURATION
+            - PRECONDITION_REQUIRED
+            - STALE_REVISION
+            - LANGUAGE_UNAVAILABLE
+            - DEPENDENCY_UNAVAILABLE
+            - SAVE_UNAVAILABLE
+        correlationId: { type: string, format: uuid }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    SchoolProfileData:
+      type: object
+      additionalProperties: false
+      required: [schoolName, optionalValues]
+      properties:
+        schoolName: { type: string, minLength: 1 }
+        optionalValues:
+          type: object
+          description: Keys and value rules come only from the current governed Profile Definition.
+          additionalProperties: true
+
+    SchoolProfileView:
+      type: object
+      additionalProperties: false
+      required: [state, definitionVersion, revision, profile]
+      properties:
+        state: { type: string, enum: [empty, configured] }
+        definitionVersion: { type: string }
+        revision: { type: integer, minimum: 0 }
+        profile:
+          oneOf:
+            - $ref: '#/components/schemas/SchoolProfileData'
+            - type: 'null'
+
+    ReplaceSchoolProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [definitionVersion, schoolName, optionalValues]
+      properties:
+        definitionVersion: { type: string }
+        schoolName: { type: string, minLength: 1 }
+        optionalValues:
+          type: object
+          description: Keys and value rules come only from the current governed Profile Definition.
+          additionalProperties: true
+
+    LanguageCatalogEntry:
+      type: object
+      additionalProperties: false
+      required: [languageTag, displayLabel, releaseApproved, translationComplete, isEnglishBase, resourceVersion]
+      properties:
+        languageTag: { type: string }
+        displayLabel: { type: string }
+        releaseApproved: { type: boolean }
+        translationComplete: { type: boolean }
+        isEnglishBase: { type: boolean }
+        resourceVersion: { type: string }
+
+    LanguageConfigurationView:
+      type: object
+      additionalProperties: false
+      required: [catalogVersion, revision, enabledLanguageTags, defaultLanguageTag, catalog]
+      properties:
+        catalogVersion: { type: string }
+        revision: { type: integer, minimum: 1 }
+        enabledLanguageTags:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string }
+        defaultLanguageTag: { type: string }
+        catalog:
+          type: array
+          items: { $ref: '#/components/schemas/LanguageCatalogEntry' }
+
+    ReplaceLanguageConfigurationRequest:
+      type: object
+      additionalProperties: false
+      required: [catalogVersion, enabledLanguageTags, defaultLanguageTag]
+      properties:
+        catalogVersion: { type: string }
+        enabledLanguageTags:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string }
+        defaultLanguageTag: { type: string }
+
+    UserLanguageView:
+      type: object
+      additionalProperties: false
+      required: [revision, savedPreference, preferenceAvailable, effectiveLanguageTag, effectiveSource, enabledOptions]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        savedPreference: { type: [string, 'null'] }
+        preferenceAvailable: { type: boolean }
+        effectiveLanguageTag: { type: [string, 'null'] }
+        effectiveSource: { type: string, enum: [preference, schoolDefault, none] }
+        enabledOptions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [languageTag, displayLabel]
+            properties:
+              languageTag: { type: string }
+              displayLabel: { type: string }
+
+    ReplaceUserLanguagePreferenceRequest:
+      type: object
+      additionalProperties: false
+      required: [languageTag]
+      properties:
+        languageTag: { type: string }
+

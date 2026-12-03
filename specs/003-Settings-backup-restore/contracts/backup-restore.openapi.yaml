@@ -1,0 +1,900 @@
+openapi: 3.1.0
+info:
+  title: Settings — Backup and Restore API
+  version: 1.0.0
+  description: |
+    Manually requested backup creation and controlled restoration for the current school context (SET-01).
+
+    Rules enforced by every operation:
+    - The caller is authenticated and the school context is resolved server-side.
+    - Four separately assignable capabilities: `backup.view`, `backup.create`, `restore.execute`, `audit.view`.
+      Deny by default; denial causes no state change and discloses no protected detail.
+    - Client-supplied identity, permission, context, scope, state, integrity, eligibility, or confirmation
+      facts are never trusted.
+    - Responses contain operation metadata only. Backup contents, private file names, storage paths,
+      keys, and row data are never returned.
+    - State labels are the external labels from the specification, not storage enum values.
+
+    State label values: `Awaiting Confirmation`, `Validating`, `In Progress`, `Verifying`, `Succeeded`,
+    `Failed`, `Interrupted`, `Declined`, `Rejected`, `Recovery Required`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Backup
+  - name: Restore
+  - name: RecoveryPoints
+  - name: Audit
+
+paths:
+  /settings/backup-confirmations:
+    post:
+      tags: [Backup]
+      summary: Prepare a backup confirmation
+      description: |
+        Resolves the approved inventory, returns its human-readable summary plus a server-bound fact digest,
+        and creates an `Awaiting Confirmation` record. Requires `backup.create`. No capture begins here.
+        The client must not be able to alter the inventory; it may only confirm or decline.
+      operationId: createBackupConfirmation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                contextId:
+                  type: string
+                  format: uuid
+                  description: Requested context; must equal the caller's current authoritative context.
+      responses:
+        '201':
+          description: Confirmation prepared
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupConfirmation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/backup-confirmations/{confirmationId}/decline:
+    post:
+      tags: [Backup]
+      summary: Decline a prepared backup
+      description: Records `Declined`. No operation is executed and no recovery point is created.
+      operationId: declineBackupConfirmation
+      parameters:
+        - $ref: '#/components/parameters/ConfirmationId'
+      responses:
+        '200':
+          description: Declined
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeclineResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '410': { $ref: '#/components/responses/ConfirmationGone' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/backup-operations:
+    post:
+      tags: [Backup]
+      summary: Execute a confirmed backup
+      description: |
+        Validates permission, context, scope availability, preconditions, duplicate intent, and absence of a
+        conflicting operation, then creates exactly one operation and returns `202`. Repeated submissions of
+        the same `Idempotency-Key` return the existing operation. A stale or invalidated confirmation is
+        rejected with `410` and no state change.
+      operationId: startBackupOperation
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmationId]
+              properties:
+                confirmationId:
+                  type: string
+                  format: uuid
+      responses:
+        '202':
+          description: Operation created
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupOperation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/ConfirmationGone' }
+        '422': { $ref: '#/components/responses/Rejected' }
+        '423': { $ref: '#/components/responses/RecoveryRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [Backup]
+      summary: List backup operations
+      description: Requires `backup.view`. Returns own and other operations for the current context with metadata only.
+      operationId: listBackupOperations
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: state
+          in: query
+          schema: { $ref: '#/components/schemas/StateLabel' }
+      responses:
+        '200':
+          description: Operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BackupOperationSummary' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/backup-operations/{operationId}:
+    get:
+      tags: [Backup]
+      summary: Get backup operation status
+      description: |
+        Requires `backup.view`, or `backup.create` for the caller's own operation. Progress never claims
+        completion and never promises a completion time.
+      operationId: getBackupOperation
+      parameters:
+        - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Operation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BackupOperation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/restore-confirmations:
+    post:
+      tags: [Restore]
+      summary: Prepare a restoration confirmation
+      description: |
+        Requires `restore.execute`. Validates current permission, recovery-point success, retention eligibility,
+        integrity, compatibility, scope, context, and conflicts. On success returns the identity, capture time,
+        scope summary, retention status, eligibility result, target context, impact warning, and a fact digest.
+        Blocked points return `422` with a safe eligibility reason and change nothing.
+      operationId: createRestoreConfirmation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recoveryPointId, reason]
+              properties:
+                recoveryPointId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+                  description: Trimmed; non-blank restoration reason.
+      responses:
+        '201':
+          description: Confirmation prepared
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestoreConfirmation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Rejected' }
+        '423': { $ref: '#/components/responses/RecoveryRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/restore-confirmations/{confirmationId}/decline:
+    post:
+      tags: [Restore]
+      summary: Decline a prepared restoration
+      description: Records `Declined`. No target state changes.
+      operationId: declineRestoreConfirmation
+      parameters:
+        - $ref: '#/components/parameters/ConfirmationId'
+      responses:
+        '200':
+          description: Declined
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeclineResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '410': { $ref: '#/components/responses/ConfirmationGone' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/restore-operations:
+    post:
+      tags: [Restore]
+      summary: Execute a confirmed restoration
+      description: |
+        Revalidates every displayed fact and the caller's capability immediately before changing target state,
+        then creates one restoration. Repeated submissions of the same `Idempotency-Key` return the existing
+        operation. Blocked, expired, or changed facts produce `410`/`422` with no target change.
+      operationId: startRestoreOperation
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmationId]
+              properties:
+                confirmationId:
+                  type: string
+                  format: uuid
+      responses:
+        '202':
+          description: Restoration created
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestoreOperation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/ConfirmationGone' }
+        '422': { $ref: '#/components/responses/Rejected' }
+        '423': { $ref: '#/components/responses/RecoveryRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/restore-operations/{operationId}:
+    get:
+      tags: [Restore]
+      summary: Get restoration status
+      description: Requires `restore.execute`, or `backup.view` for a historical read after completion.
+      operationId: getRestoreOperation
+      parameters:
+        - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Restoration
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RestoreOperation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/recovery-points:
+    get:
+      tags: [RecoveryPoints]
+      summary: List recovery points
+      description: |
+        Requires `backup.view`. Distinguishes restorable points from expired, failed, interrupted, declined,
+        rejected, integrity-failing, incompatible, or otherwise unusable items. An empty list is a true empty
+        state, never fabricated placeholders.
+      operationId: listRecoveryPoints
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: eligibility
+          in: query
+          schema:
+            type: string
+            enum: [eligible, not_eligible, expired, integrity_failed, incompatible_version, policy_unavailable]
+      responses:
+        '200':
+          description: Recovery points
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RecoveryPointSummary' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/recovery-points/{recoveryPointId}:
+    get:
+      tags: [RecoveryPoints]
+      summary: Get a recovery point
+      description: Requires `backup.view`. Metadata and integrity results only; no contents.
+      operationId: getRecoveryPoint
+      parameters:
+        - $ref: '#/components/parameters/RecoveryPointId'
+      responses:
+        '200':
+          description: Recovery point
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryPoint' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /settings/backup-audit-events:
+    get:
+      tags: [Audit]
+      summary: Read protected backup and restoration history
+      description: |
+        Requires `audit.view`; the read itself is audited (`audit.history_viewed`, or `audit.access_denied`).
+        Returns append-only events with privacy-minimized context. No secrets, file names, or backup contents.
+      operationId: listBackupAuditEvents
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: operationId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEvent' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ConfirmationId:
+      name: confirmationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OperationId:
+      name: operationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RecoveryPointId:
+      name: recoveryPointId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9_-]+$'
+      description: Client-generated key scoped to the caller, action, and context.
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 256 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+
+  schemas:
+    StateLabel:
+      type: string
+      enum:
+        - Awaiting Confirmation
+        - Validating
+        - In Progress
+        - Verifying
+        - Succeeded
+        - Failed
+        - Interrupted
+        - Declined
+        - Rejected
+        - Recovery Required
+
+    RetentionStatus:
+      type: object
+      additionalProperties: false
+      required: [status, policyVersion]
+      properties:
+        status:
+          type: string
+          enum: [eligible, expiring, expired, unknown]
+          description: Derived from the approved retention policy; this feature cannot configure it.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        policyVersion: { type: string }
+
+    ScopeSummary:
+      type: object
+      additionalProperties: false
+      required: [policyVersion, groups]
+      properties:
+        policyVersion: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, itemCount, kind]
+            properties:
+              label:
+                type: string
+                maxLength: 120
+                description: Approved human-readable group label; no record contents.
+              itemCount: { type: integer, minimum: 0 }
+              kind:
+                type: string
+                enum: [records, private_files]
+        totalItems: { type: integer, minimum: 0 }
+
+    Eligibility:
+      type: object
+      additionalProperties: false
+      required: [eligible, reason]
+      properties:
+        eligible: { type: boolean }
+        reason:
+          type: string
+          enum:
+            - eligible
+            - not_succeeded
+            - expired
+            - policy_unavailable
+            - integrity_failed
+            - incompatible_version
+            - scope_unavailable
+            - locked_recovery_required
+
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [phase, completedGroups, totalGroups]
+      properties:
+        phase:
+          type: string
+          enum: [validating, exporting_records, reading_private_files, encrypting, sealing, restoring_records, restoring_private_files, verifying]
+        completedGroups: { type: integer, minimum: 0 }
+        totalGroups: { type: integer, minimum: 0 }
+        note:
+          type: string
+          maxLength: 200
+          description: Must not claim completion or promise a completion time.
+
+    BackupConfirmation:
+      type: object
+      additionalProperties: false
+      required: [confirmationId, factDigest, expiresAt, state, context, scopeSummary]
+      properties:
+        confirmationId: { type: string, format: uuid }
+        factDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        expiresAt: { type: string, format: date-time }
+        state: { const: Awaiting Confirmation }
+        context:
+          type: object
+          additionalProperties: false
+          required: [contextId, label]
+          properties:
+            contextId: { type: string, format: uuid }
+            label: { type: string, maxLength: 200 }
+        scopeSummary: { $ref: '#/components/schemas/ScopeSummary' }
+
+    RestoreConfirmation:
+      type: object
+      additionalProperties: false
+      required:
+        [confirmationId, factDigest, expiresAt, state, recoveryPoint, retention, eligibility,
+         targetContext, impact, reason]
+      properties:
+        confirmationId: { type: string, format: uuid }
+        factDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        expiresAt: { type: string, format: date-time }
+        state: { const: Awaiting Confirmation }
+        recoveryPoint:
+          type: object
+          additionalProperties: false
+          required: [recoveryPointId, capturedAt, scopeSummary]
+          properties:
+            recoveryPointId: { type: string, format: uuid }
+            capturedAt: { type: string, format: date-time }
+            scopeSummary: { $ref: '#/components/schemas/ScopeSummary' }
+        retention: { $ref: '#/components/schemas/RetentionStatus' }
+        eligibility: { $ref: '#/components/schemas/Eligibility' }
+        targetContext:
+          type: object
+          additionalProperties: false
+          required: [contextId, label]
+          properties:
+            contextId: { type: string, format: uuid }
+            label: { type: string, maxLength: 200 }
+        impact:
+          type: object
+          additionalProperties: false
+          required: [warning, replacedGroups]
+          properties:
+            warning:
+              type: string
+              maxLength: 300
+            replacedGroups:
+              type: array
+              items: { type: string, maxLength: 120 }
+        reason: { type: string, minLength: 10, maxLength: 500 }
+
+    BackupOperation:
+      type: object
+      additionalProperties: false
+      required: [operationId, kind, state, context, scopeSummary, requestedAt]
+      properties:
+        operationId: { type: string, format: uuid }
+        kind: { const: backup }
+        state: { $ref: '#/components/schemas/StateLabel' }
+        context:
+          type: object
+          additionalProperties: false
+          required: [contextId, label]
+          properties:
+            contextId: { type: string, format: uuid }
+            label: { type: string, maxLength: 200 }
+        scopeSummary: { $ref: '#/components/schemas/ScopeSummary' }
+        initiator:
+          type: object
+          additionalProperties: false
+          properties:
+            userId: { type: string, format: uuid }
+            displayName: { type: string, maxLength: 120 }
+        requestedAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+        progress: { oneOf: [{ $ref: '#/components/schemas/Progress' }, { type: 'null' }] }
+        failure:
+          type: object
+          additionalProperties: false
+          required: [code, message, correlationId]
+          properties:
+            code:
+              type: string
+              enum:
+                - PERMISSION_DENIED
+                - CONFIRMATION_EXPIRED
+                - CONFIRMATION_INVALIDATED
+                - SCOPE_UNAVAILABLE
+                - POLICY_UNAVAILABLE
+                - CONFLICT_ACTIVE_OPERATION
+                - CAPTURE_FAILED
+                - ENCRYPTION_FAILED
+                - INTEGRITY_FAILED
+                - INCOMPATIBLE_VERSION
+                - HISTORY_UNAVAILABLE
+                - RECOVERY_REQUIRED
+            message: { type: string, maxLength: 300 }
+            correlationId: { type: string, format: uuid }
+            retryable: { type: boolean }
+        recoveryPointId: { type: [string, 'null'], format: uuid }
+
+    BackupOperationSummary:
+      type: object
+      additionalProperties: false
+      required: [operationId, state, requestedAt]
+      properties:
+        operationId: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/StateLabel' }
+        requestedAt: { type: string, format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+        recoveryPointId: { type: [string, 'null'], format: uuid }
+        failureCode: { type: [string, 'null'] }
+
+    RestoreOperation:
+      type: object
+      additionalProperties: false
+      required: [operationId, kind, state, recoveryPointId, reason, requestedAt]
+      properties:
+        operationId: { type: string, format: uuid }
+        kind: { const: restore }
+        state: { $ref: '#/components/schemas/StateLabel' }
+        recoveryPointId: { type: string, format: uuid }
+        reason: { type: string, minLength: 10, maxLength: 500 }
+        requestedAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        activatedAt: { type: [string, 'null'], format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+        progress: { oneOf: [{ $ref: '#/components/schemas/Progress' }, { type: 'null' }] }
+        verification:
+          type: [object, 'null']
+          additionalProperties: false
+          properties:
+            result:
+              type: string
+              enum: [selected_point_verified, pre_restore_verified, none_verified, pending]
+            verifiedAt: { type: [string, 'null'], format: date-time }
+        failure:
+          type: object
+          additionalProperties: false
+          required: [code, message, correlationId]
+          properties:
+            code:
+              type: string
+              enum:
+                - PERMISSION_DENIED
+                - CONFIRMATION_EXPIRED
+                - CONFIRMATION_INVALIDATED
+                - RECOVERY_POINT_INELIGIBLE
+                - INTEGRITY_FAILED
+                - INCOMPATIBLE_VERSION
+                - SCOPE_UNAVAILABLE
+                - POLICY_UNAVAILABLE
+                - CONFLICT_ACTIVE_OPERATION
+                - STAGING_FAILED
+                - VERIFICATION_FAILED
+                - CUTOVER_FAILED
+                - HISTORY_UNAVAILABLE
+                - RECOVERY_REQUIRED
+            message: { type: string, maxLength: 300 }
+            correlationId: { type: string, format: uuid }
+            retryable: { type: boolean }
+
+    RecoveryPointSummary:
+      type: object
+      additionalProperties: false
+      required: [recoveryPointId, capturedAt, state, retention, eligibility]
+      properties:
+        recoveryPointId: { type: string, format: uuid }
+        capturedAt: { type: string, format: date-time }
+        state: { $ref: '#/components/schemas/StateLabel' }
+        scopeSummary: { $ref: '#/components/schemas/ScopeSummary' }
+        retention: { $ref: '#/components/schemas/RetentionStatus' }
+        eligibility: { $ref: '#/components/schemas/Eligibility' }
+        initiatorDisplayName: { type: [string, 'null'], maxLength: 120 }
+
+    RecoveryPoint:
+      allOf:
+        - $ref: '#/components/schemas/RecoveryPointSummary'
+        - type: object
+          additionalProperties: false
+          required: [integrity, compatibility]
+          properties:
+            integrity:
+              type: object
+              additionalProperties: false
+              required: [result, checks]
+              properties:
+                result:
+                  type: string
+                  enum: [passed, failed, pending, unknown]
+                checks:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [check, result]
+                    properties:
+                      check:
+                        type: string
+                        enum:
+                          - manifest_signature
+                          - artifact_present
+                          - artifact_length
+                          - artifact_digest
+                          - ciphertext_authenticity
+                          - dump_readable
+                          - table_completeness
+                          - table_digest
+                          - referential_integrity
+                          - migration_compatibility
+                          - post_restore_equality
+                      result:
+                        type: string
+                        enum: [passed, failed, skipped]
+            compatibility:
+              type: object
+              additionalProperties: false
+              required: [migrationVersion, compatible]
+              properties:
+                migrationVersion: { type: string }
+                compatible: { type: boolean }
+
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [eventId, occurredAt, action, outcome, correlationId]
+      properties:
+        eventId: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        action:
+          type: string
+          enum:
+            - backup.requested
+            - backup.confirmed
+            - backup.declined
+            - backup.started
+            - backup.transitioned
+            - backup.succeeded
+            - backup.failed
+            - backup.interrupted
+            - backup.rejected
+            - backup.denied
+            - restore.requested
+            - restore.confirmed
+            - restore.declined
+            - restore.started
+            - restore.transitioned
+            - restore.succeeded
+            - restore.failed
+            - restore.interrupted
+            - restore.rejected
+            - restore.denied
+            - restore.recovery_required
+            - restore.recovered
+            - recovery.lock_released
+            - audit.history_viewed
+            - audit.access_denied
+        actor:
+          type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [user, system, recovery]
+            userId: { type: [string, 'null'], format: uuid }
+            displayName: { type: [string, 'null'], maxLength: 120 }
+        contextId: { type: [string, 'null'], format: uuid }
+        operationId: { type: [string, 'null'], format: uuid }
+        recoveryPointId: { type: [string, 'null'], format: uuid }
+        scopePolicyVersion: { type: [string, 'null'] }
+        outcome:
+          type: string
+          enum: [allowed, denied, started, succeeded, failed, interrupted, declined, rejected, recovery_required]
+        reasonCode: { type: [string, 'null'] }
+        reasonText: { type: [string, 'null'], maxLength: 500 }
+        correlationId: { type: string, format: uuid }
+        privacyContext:
+          type: object
+          additionalProperties: false
+          properties:
+            stage: { type: [string, 'null'] }
+            check: { type: [string, 'null'] }
+            changedFact: { type: [string, 'null'] }
+
+    DeclineResult:
+      type: object
+      additionalProperties: false
+      required: [confirmationId, state]
+      properties:
+        confirmationId: { type: string, format: uuid }
+        state: { const: Declined }
+
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string, maxLength: 200 }
+        status: { type: integer }
+        detail:
+          type: string
+          maxLength: 300
+          description: Safe, actionable text with no protected detail.
+        code:
+          type: string
+          enum:
+            - PERMISSION_DENIED
+            - INVALID_REQUEST
+            - CONFIRMATION_EXPIRED
+            - CONFIRMATION_INVALIDATED
+            - CONFIRMATION_CONSUMED
+            - SCOPE_UNAVAILABLE
+            - SCOPE_CHANGED
+            - POLICY_UNAVAILABLE
+            - RECOVERY_POINT_INELIGIBLE
+            - INTEGRITY_FAILED
+            - INCOMPATIBLE_VERSION
+            - CONFLICT_ACTIVE_OPERATION
+            - RECOVERY_REQUIRED
+            - HISTORY_UNAVAILABLE
+            - ACCESS_DENIED
+        correlationId: { type: string, format: uuid }
+        retryable: { type: boolean }
+        nextAction:
+          type: string
+          enum: [retry, review_scope, review_confirmation, contact_administrator, wait_for_active_operation, open_recovery_procedure]
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: Authentication required; no protected detail disclosed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Denied:
+      description: Explicit capability absent; no state change and no protected detail disclosed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Not found in the caller's current context
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Active conflicting operation or duplicate intent
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ConfirmationGone:
+      description: Confirmation expired, invalidated, or already consumed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Rejected:
+      description: Precondition or eligibility failure; no target state changed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RecoveryRequired:
+      description: Context is locked in Recovery Required
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: Status or protected history cannot be loaded; explicit unavailable state
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-portal-events-read.schema.json",
+  "title": "Student Portal Consumed Event Reminders Read Model",
+  "description": "Owned by School Events. The portal consumes only published events whose audience includes the student's current enrollment and whose current or original schedule intersects the requested window. Completed events, audience rules, costs, registration, and messaging are excluded.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "state", "asOf"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "state": {
+      "type": "string",
+      "enum": ["available", "empty"]
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "lifecycle", "currentSchedule", "originalStartsAt"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "lifecycle": {
+            "type": "string",
+            "enum": ["published", "postponed", "cancelled"]
+          },
+          "currentSchedule": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["startsAt"],
+            "description": "For published and postponed events this must be an object. Cross-field invariant when endsAt is present: endsAt >= startsAt; enforced by the portal adapter because JSON Schema cannot compare sibling timestamps.",
+            "properties": {
+              "startsAt": { "type": "string", "format": "date-time" },
+              "endsAt": { "type": "string", "format": "date-time" },
+              "location": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
+          },
+          "originalStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Used only to place a cancellation notice and to establish window inclusion. Not presented as an upcoming schedule."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "lifecycle": { "const": "cancelled" } },
+              "required": ["lifecycle"]
+            },
+            "then": {
+              "properties": { "currentSchedule": { "type": "null" } }
+            }
+          },
+          {
+            "if": {
+              "properties": { "lifecycle": { "enum": ["published", "postponed"] } },
+              "required": ["lifecycle"]
+            },
+            "then": {
+              "properties": { "currentSchedule": { "type": "object" } }
+            }
+          }
+        ]
+      }
+    },
+    "asOf": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "state": { "const": "available" } },
+        "required": ["state"]
+      },
+      "then": { "required": ["items"] }
+    },
+    {
+      "if": {
+        "properties": { "state": { "const": "empty" } },
+        "required": ["state"]
+      },
+      "then": { "properties": { "items": false } }
+    }
+  ]
+}
