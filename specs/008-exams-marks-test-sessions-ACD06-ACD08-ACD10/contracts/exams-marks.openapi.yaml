@@ -1,0 +1,258 @@
+openapi: 3.0.3
+info:
+  title: Exams, Marks and Test Sessions API
+  version: 1.0.0
+  description: OpenAPI contract for examination setup, test sessions, marks entry, batch submission, approval, and publication under ACD-06, ACD-08, ACD-10.
+paths:
+  /api/v1/examinations:
+    post:
+      summary: Create formal examination event (ACD-06)
+      security:
+        - bearerAuth: [exam:setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExaminationEventInput'
+      responses:
+        '201':
+          description: Examination event created successfully
+        '400':
+          description: Validation error or calendar conflict
+    get:
+      summary: List examination events
+      security:
+        - bearerAuth: [exam:setup, marks:view]
+      responses:
+        '200':
+          description: List of examination events
+
+  /api/v1/examinations/{id}/papers:
+    post:
+      summary: Add exam paper with schedule conflict validation (ACD-06)
+      security:
+        - bearerAuth: [exam:setup]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExamPaperInput'
+      responses:
+        '201':
+          description: Exam paper scheduled successfully
+        '409':
+          description: Room or class-time schedule conflict
+
+  /api/v1/test-sessions:
+    post:
+      summary: Create test session (ACD-10)
+      security:
+        - bearerAuth: [test_session:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestSessionInput'
+      responses:
+        '201':
+          description: Test session created successfully
+    get:
+      summary: List test sessions
+      security:
+        - bearerAuth: [test_session:manage, marks:view]
+      responses:
+        '200':
+          description: List of test sessions
+
+  /api/v1/marks/batches:
+    post:
+      summary: Save draft or submit marks batch (ACD-08)
+      security:
+        - bearerAuth: [marks:entry, marks:submit]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarksBatchInput'
+      responses:
+        '200':
+          description: Draft saved or batch submitted successfully
+        '400':
+          description: Roster completeness validation failure
+
+  /api/v1/marks/batches/{id}/approve:
+    post:
+      summary: Approve marks batch as single unit (ACD-08)
+      security:
+        - bearerAuth: [marks:approve]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Batch approved successfully and locked
+
+  /api/v1/marks/batches/{id}/reject:
+    post:
+      summary: Reject marks batch with mandatory reason (ACD-08)
+      security:
+        - bearerAuth: [marks:approve]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rejection_reason]
+              properties:
+                rejection_reason:
+                  type: string
+      responses:
+        '200':
+          description: Batch rejected and reverted to Draft
+
+  /api/v1/marks/batches/{id}/publish:
+    post:
+      summary: Publish approved marks batch to student portal (ACD-08)
+      security:
+        - bearerAuth: [marks:publish]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Marks published successfully to student portal
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ExaminationEventInput:
+      type: object
+      required: [title, exam_category, start_date, end_date, academic_session_id]
+      properties:
+        title:
+          type: string
+        exam_category:
+          type: string
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        academic_session_id:
+          type: string
+          format: uuid
+    ExamPaperInput:
+      type: object
+      required: [subject_id, offering_ids, title, exam_date, start_time, end_time, maximum_marks, passing_threshold]
+      properties:
+        subject_id:
+          type: string
+          format: uuid
+        offering_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        title:
+          type: string
+        exam_date:
+          type: string
+          format: date
+        start_time:
+          type: string
+        end_time:
+          type: string
+        venue_room:
+          type: string
+        maximum_marks:
+          type: number
+        passing_threshold:
+          type: number
+    TestSessionInput:
+      type: object
+      required: [offering_id, subject_id, title, test_category, test_date, maximum_marks, passing_threshold]
+      properties:
+        offering_id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        test_category:
+          type: string
+        test_date:
+          type: string
+          format: date
+        maximum_marks:
+          type: number
+        passing_threshold:
+          type: number
+        description:
+          type: string
+    MarksBatchInput:
+      type: object
+      required: [assessment_type, assessment_id, offering_id, action, records]
+      properties:
+        assessment_type:
+          type: string
+          enum: [ExamPaper, TestSession]
+        assessment_id:
+          type: string
+          format: uuid
+        offering_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [SaveDraft, Submit]
+        records:
+          type: array
+          items:
+            type: object
+            required: [student_id, participation_status]
+            properties:
+              student_id:
+                type: string
+                format: uuid
+              score:
+                type: number
+                nullable: true
+              participation_status:
+                type: string
+                enum: [Present, Absent, Exempt]
+              exemption_note:
+                type: string
+                nullable: true

@@ -105,7 +105,7 @@ All suites must pass before the manual scenarios.
 
 ## Scenario 2 — Attendance visibility and states (SC-003, SC-014)
 
-1. Open `/portal/attendance` as `$TOKEN_STUDENT_A`, then `$TOKEN_STUDENT_PENDING`, `$TOKEN_STUDENT_EMPTY`, and `$TOKEN_STUDENT_NO_SESSION`.
+1. Open `/portal/attendance` as `$TOKEN_STUDENT_A`, then `$TOKEN_STUDENT_PENDING`, `$TOKEN_STUDENT_EMPTY`, `$TOKEN_STUDENT_NO_SESSION`, and `$TOKEN_STUDENT_UNRESOLVED`.
 2. Compare the percentage and entries with the fixture manifest.
 3. Restart with `PORTAL_SOURCE_MODE=fixture PORTAL_FIXTURE_FAIL=attendance:wrong_session` and reload the section as A.
 
@@ -161,7 +161,7 @@ All suites must pass before the manual scenarios.
 
 ## Scenario 6 — Authorization and no object identifiers (SC-001, SC-002)
 
-1. Call every portal route with `$TOKEN_NONE`, `$TOKEN_STAFF`, `$TOKEN_STUDENT_UNLINKED`, `$TOKEN_STUDENT_AMBIGUOUS`, `$TOKEN_STUDENT_LEAVER`, `$TOKEN_STUDENT_GRADUATED`, and `$TOKEN_STUDENT_TRANSFERRED`.
+1. Call every portal route without a token and with `$TOKEN_NONE`, `$TOKEN_STAFF`, `$TOKEN_STUDENT_UNLINKED`, `$TOKEN_STUDENT_AMBIGUOUS`, `$TOKEN_STUDENT_LEAVER`, `$TOKEN_STUDENT_GRADUATED`, and `$TOKEN_STUDENT_TRANSFERRED`.
 2. As A, request `/portal/attendance?studentId=<B>`, add a `studentId` body to a GET, and try `/portal/attendance/<B>`.
 3. Sign in as A, open a section, then sign in as B in the same browser profile; use Back, open a new tab to A's old URL, and let a session expire.
 
@@ -171,7 +171,7 @@ All suites must pass before the manual scenarios.
 - Non-student, unlinked, ambiguous, or left/graduated/transferred enrollment → `403`, no data; each ended-enrollment case also triggers session revocation.
 - Missing section capability (PARTIAL on marks) → `403` on the section route and `not_granted` on home; attendance still loads.
 - Identifier query/body attempts are ignored or rejected; the path form has no matching route. B never sees A's data; Back/new tab after sign-out or expiry reveals nothing.
-- Every denial produces one `portal.access.denied` audit event with no values.
+- Every non-enrollment denial produces one `portal.access.denied` audit event with no values; each ended-enrollment case produces one `portal.access.revoked` event with no values.
 
 ## Scenario 7 — Per-section failure isolation (SC-007, SC-012)
 
@@ -224,9 +224,9 @@ All suites must pass before the manual scenarios.
 
 1. Restart with `PORTAL_SOURCE_MODE=fixture PORTAL_FIXTURE_FAIL=audit`.
 2. Open a policy-required successful section as A.
-3. Attempt a denied request as `$TOKEN_STUDENT_LEAVER`.
+3. Attempt a non-enrollment denial as `$TOKEN_STUDENT_UNLINKED` and an ended-enrollment request as `$TOKEN_STUDENT_LEAVER`.
 
-**Expected**: the successful read returns `503 audit_unavailable` with no portal data and one correlated alert. The denial still returns `403`; it does not claim a successful event. No partial success is reported. Restore the existing audit backup into a test database and confirm restored portal events remain append-only and contain no student values.
+**Expected**: the successful read returns `503 audit_unavailable` with no portal data and one correlated alert. The unlinked denial still returns `403`; it does not claim a successful event. The ended-enrollment request still returns no data and raises an alert rather than claiming a successful revocation. No partial success is reported. Restore the existing audit backup into a test database and confirm restored portal events remain append-only and contain no student values.
 
 ## Scenario 12 — Accessibility and usability (SC-008, SC-009, SC-010)
 
@@ -236,7 +236,7 @@ All suites must pass before the manual scenarios.
 npm run e2e --workspace frontend -- --grep "student portal"
 ```
 
-Run the keyboard-only journey at the documented viewports, then a manual keyboard review and a manual screen-reader review of home, every section, every state, denial, and retry. Check WCAG 2.2 AA contrast (4.5:1 normal text, 3:1 large text and UI components). Then run the protocol in `docs/verification/student-portal-usability.md` with 12 representative students (not proxies): ≥ 90% locate all sections on the first attempt, median time to the first section ≤ 60 seconds, and ≥ 90% correctly state the fee amount/due date/no-payment fact and the event date/status.
+Run the keyboard-only journey at the documented viewports, then a manual keyboard review and a manual screen-reader review of home, every section, every state, denial, and retry. Check WCAG 2.2 AA contrast (4.5:1 normal text, 3:1 large text and UI components). Then run the protocol in `docs/verification/student-portal-usability.md` with 12 representative students (not proxies): ≥ 90% locate all sections on the first attempt within two minutes, median time to the first section ≤ 60 seconds, and ≥ 90% correctly state the fee amount/due date/no-payment fact and the event date/status.
 
 **Expected**: all journeys are keyboard operable with visible focus, programmatic names, associated feedback, sufficient contrast, and no meaning conveyed by color alone. At 200% text enlargement and 400% reflow, all content and required actions remain available with no horizontal page scroll except a labeled data-table region. English base strings, school time zone, and PKR presentation follow the active settings.
 

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/academic-structure-audit-event.schema.json",
+  "title": "Academic Structure Audit Event",
+  "description": "Append-only, privacy-minimized evidence for one academic structure, calendar, lifecycle, assignment, eligibility, denial, or rejection action. Written in the same transaction as the state change through the existing audit boundary. Teacher profiles, contacts, credentials, tokens, and unrelated personal data are never included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "actor", "action", "contextId", "target", "outcome", "correlationId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic ordering within the audit store, when supplied by the writer."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server clock at the transition this event proves."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "kind"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "kind": { "type": "string", "enum": ["user", "system"] }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "academic.session.created",
+        "academic.session.updated",
+        "academic.session.activated",
+        "academic.session.closed",
+        "academic.session.archived",
+        "academic.session.deleted",
+        "academic.class.created",
+        "academic.class.updated",
+        "academic.class.inactivated",
+        "academic.class.reactivated",
+        "academic.class.archived",
+        "academic.offering.added",
+        "academic.offering.removed",
+        "academic.calendar.revision.created",
+        "academic.calendar.revision.discarded",
+        "academic.calendar.weekdays.changed",
+        "academic.calendar.holiday.added",
+        "academic.calendar.holiday.updated",
+        "academic.calendar.holiday.removed",
+        "academic.calendar.published",
+        "academic.assignment.created",
+        "academic.assignment.cancelled",
+        "academic.assignment.ended",
+        "academic.assignment.eligibility_cancelled",
+        "academic.assignment.eligibility_ended",
+        "academic.access.denied"
+      ]
+    },
+    "contextId": { "type": "string", "format": "uuid" },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["academic_session", "academic_class", "session_class_offering", "academic_calendar", "academic_calendar_revision", "academic_holiday", "teacher_assignment"]
+        },
+        "id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "outcome": { "type": "string", "enum": ["succeeded", "rejected", "denied"] },
+    "reasonCode": {
+      "type": "string",
+      "enum": [
+        "validation_failed",
+        "permission_denied",
+        "not_found",
+        "duplicate_code",
+        "session_overlap",
+        "active_session_exists",
+        "no_available_offering",
+        "no_published_calendar",
+        "no_calendar_revision",
+        "dependent_records_outside_session",
+        "dependent_records_exist",
+        "invalid_state_transition",
+        "code_locked",
+        "missing_working_weekday",
+        "holiday_outside_session",
+        "holiday_overlap",
+        "draft_revision_exists",
+        "published_revision_immutable",
+        "offering_exists",
+        "offering_unavailable",
+        "class_not_active",
+        "assignment_overlap",
+        "teacher_ineligible",
+        "teacher_eligibility_unavailable",
+        "teacher_link_unavailable",
+        "teacher_directory_unavailable",
+        "settings_unavailable",
+        "audit_unavailable",
+        "stale_version",
+        "reason_required",
+        "unsupported_operation"
+      ]
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Optional non-blank operator reason for a lifecycle, end, or cancel action. Never contains credentials or unrelated personal data."
+    },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "requestId": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "Optional edge request identifier, distinct from the correlation id."
+    },
+    "beforeState": {
+      "oneOf": [
+        { "$ref": "#/$defs/SafeSnapshot" },
+        { "type": "null" }
+      ]
+    },
+    "afterState": {
+      "oneOf": [
+        { "$ref": "#/$defs/SafeSnapshot" },
+        { "type": "null" }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "outcome": { "enum": ["rejected", "denied"] } },
+        "required": ["outcome"]
+      },
+      "then": { "required": ["reasonCode"] }
+    }
+  ],
+  "$defs": {
+    "SafeSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": { "type": "string", "format": "uuid" },
+        "classId": { "type": "string", "format": "uuid" },
+        "offeringId": { "type": "string", "format": "uuid" },
+        "calendarId": { "type": "string", "format": "uuid" },
+        "revisionId": { "type": "string", "format": "uuid" },
+        "holidayId": { "type": "string", "format": "uuid" },
+        "assignmentId": { "type": "string", "format": "uuid" },
+        "teacherId": { "type": "string", "format": "uuid" },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 200 },
+        "startsOn": { "type": "string", "format": "date" },
+        "endsOn": { "type": "string", "format": "date" },
+        "effectiveFrom": { "type": "string", "format": "date" },
+        "effectiveTo": { "type": "string", "format": "date" },
+        "endedOn": { "type": ["string", "null"], "format": "date" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "active",
+            "inactive",
+            "closed",
+            "archived",
+            "published",
+            "superseded",
+            "planned",
+            "ended",
+            "cancelled"
+          ]
+        },
+        "weekdays": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+          }
+        },
+        "version": { "type": "integer", "minimum": 1 },
+        "versionNo": { "type": "integer", "minimum": 1 },
+        "basedOnRevisionId": { "type": ["string", "null"], "format": "uuid" },
+        "supersededByRevisionId": { "type": ["string", "null"], "format": "uuid" },
+        "calendarClosed": { "type": "boolean" },
+        "affectedRecordCount": { "type": "integer", "minimum": 0 },
+        "eligibilityEffectiveOn": { "type": ["string", "null"], "format": "date" }
+      }
+    }
+  }
+}

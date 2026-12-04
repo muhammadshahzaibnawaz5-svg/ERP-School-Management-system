@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-attendance-notification.schema.json",
+  "title": "Low-Attendance Notification Contract for Student Attendance",
+  "description": "The low-attendance alert payload the attendance module asks the notification boundary to deliver to one student, and the delivery summary it reads back. Templates, channels, sender identities, provider credentials, retries, and delivery infrastructure remain owned by MSG-01 and MSG-02.",
+  "oneOf": [
+    { "$ref": "#/$defs/enqueueRequest" },
+    { "$ref": "#/$defs/enqueueResponse" },
+    { "$ref": "#/$defs/deliverySummary" }
+  ],
+  "$defs": {
+    "enqueueRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alertId", "templateCode", "recipient", "locale", "parameters"],
+      "properties": {
+        "alertId": { "type": "string", "format": "uuid" },
+        "templateCode": {
+          "type": "string",
+          "const": "attendance.low_attendance.student",
+          "description": "Existing approved template for a student low-attendance alert."
+        },
+        "recipient": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["studentId"],
+          "properties": {
+            "studentId": { "type": "string", "format": "uuid" }
+          }
+        },
+        "locale": { "type": "string", "maxLength": 35 },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sessionId", "offeringId", "className", "percentage", "thresholdPercent",
+            "presentCount", "countedCount", "awaitingCount", "calculationDate", "provisional"
+          ],
+          "properties": {
+            "sessionId": { "type": "string", "format": "uuid" },
+            "offeringId": { "type": "string", "format": "uuid" },
+            "className": { "type": "string", "maxLength": 200 },
+            "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+            "thresholdPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "presentCount": { "type": "integer", "minimum": 0 },
+            "countedCount": { "type": "integer", "minimum": 1 },
+            "awaitingCount": { "type": "integer", "minimum": 0 },
+            "calculationDate": { "type": "string", "format": "date" },
+            "provisional": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "enqueueResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alertId", "messageId", "state"],
+      "properties": {
+        "alertId": { "type": "string", "format": "uuid" },
+        "messageId": { "type": "string", "format": "uuid" },
+        "state": { "type": "string", "enum": ["pending", "sent", "failed"] },
+        "failureCode": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Privacy-safe delivery failure code; never a provider message or recipient address."
+        }
+      }
+    },
+    "deliverySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "state", "attempts"],
+      "properties": {
+        "messageId": { "type": "string", "format": "uuid" },
+        "state": { "type": "string", "enum": ["pending", "sent", "failed"] },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "lastAttemptAt": { "type": "string", "format": "date-time" },
+        "failureCode": { "type": "string", "maxLength": 100 }
+      }
+    }
+  }
+}

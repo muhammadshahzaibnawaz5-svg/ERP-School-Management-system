@@ -20,7 +20,7 @@ Deliver a student-only, read-only portal inside the existing modular monolith. T
 
 **Storage**: No portal-owned tables and no `0005_student_portal` migration. PostgreSQL 16 backs the existing identity, audit, and source modules. The portal performs no writes except audit events through the existing audit boundary. Source modules retain ownership of their records.
 
-**Testing**: Vitest unit and application tests; Supertest HTTP tests; Testcontainers PostgreSQL for audit-boundary and session/identity integration; JSON-Schema contract tests for every source fixture; OpenAPI validation for the portal API; Playwright for sign-in, navigation, state, privacy, keyboard, responsive, text-enlargement, and sign-out journeys; fault-injected adapters for timeout, malformed payload, and partial failure; a scripted student usability study for SC-008/SC-009.
+**Testing**: Vitest unit and application tests; Supertest HTTP tests; Testcontainers PostgreSQL for audit-boundary and session/identity integration; JSON-Schema contract tests for every source fixture; OpenAPI validation for the portal API; Playwright for sign-in, navigation, state, privacy, keyboard, responsive, text-enlargement, and sign-out journeys; fault-injected adapters for timeout, malformed payload, and partial failure; an executed 12-student usability and comprehension study for SC-008/SC-009.
 
 **Target Platform**: Linux container runtime for the API; managed PostgreSQL 16 in deployment; developer machines via Docker Compose. Supported browsers are the school's approved desktop and tablet browsers. The supported CSS viewport widths are 320, 360, 768, 1024, 1280, and 1440 px, with representative heights of 568, 640, 1024, 800, 900, and 900 px respectively. Documented layout breakpoints are 480, 768, and 1024 px. Required content and actions remain available at every supported viewport without horizontal page scrolling; only a data table may scroll inside a labeled, keyboard-reachable region. Text enlargement to 200% and reflow at 400% (at a 1280 px viewport) must preserve all content and actions. The contrast target is WCAG 2.2 AA: at least 4.5:1 for normal text and 3:1 for large text and user-interface components. Automated checks and a manual keyboard and screen-reader review cover every critical state and journey.
 
@@ -121,8 +121,8 @@ The JSON schemas forbid additional properties. An unexpected field is a contract
 | Context state | Attendance / marks / results | Fee reminders | Event reminders | Home |
 |---|---|---|---|---|
 | `active` | Request the source; render its `available`, `empty`, or `not_yet_available` state | Request Fees | Request Events with the seven-day window and enrollment scope | Loaded identity, context, fee summary, event summary |
-| `no_active_session` | `unavailable` with reason `no_active_session`; do not call Academics academic reads | Request Fees normally | `unavailable` with reason `no_active_session`; do not guess audience | Fee summary attempted; academic and event navigation unavailable |
-| `unresolved` | `unavailable` with reason `enrollment_unresolved`; do not call academic reads | Request Fees normally | `unavailable` with reason `enrollment_unresolved`; do not guess audience | Fee summary attempted; academic and event navigation unavailable |
+| `no_active_session` | `unavailable` with reason `no_active_session`; do not call Academics academic reads | Request Fees normally when granted | `unavailable` with reason `no_active_session`; do not guess audience | Fee summary attempted when granted; academic and event navigation unavailable |
+| `unresolved` | `unavailable` with reason `enrollment_unresolved`; do not call academic reads | Request Fees normally when granted | `unavailable` with reason `enrollment_unresolved`; do not guess audience | Fee summary attempted when granted; academic and event navigation unavailable |
 | `enrollment_ended` | `denied` for the whole portal; revoke session | `denied` | `denied` | `403`, no data |
 | identity `not_linked` / `ambiguous` | `denied` for the whole portal | `denied` | `denied` | `403`, no data |
 
@@ -141,7 +141,7 @@ Section mapping:
 
 ### Home composition
 
-`GET /portal/home` is the only aggregate read. It resolves identity and context once, checks each section capability, calls Fees for its summary, and calls Events in parallel only when the context is active; otherwise the event summary is `unavailable` without an Events call. It does not call attendance, marks, or results: their navigation is available whenever the context is active and the grant exists. This avoids three unnecessary source calls on every home load.
+`GET /portal/home` is the only aggregate read. It resolves identity and context once, checks each section capability, calls Fees for its summary only when the fee grant exists, and calls Events in parallel only when the context is active and the event grant exists; a missing grant is `not_granted` without a source call, and a non-active context makes the event summary `unavailable` without an Events call. It does not call attendance, marks, or results: their navigation is available whenever the context is active and the grant exists. This avoids three unnecessary source calls on every home load.
 
 - Fee summary: up to three items in the order supplied by Fees, with the full visible count. Each item uses the same fields and state rules as the fee section.
 - Event summary: up to three nearest reminders, ordered by current start time, with cancellation notices after upcoming reminders; the full visible count is included.
@@ -312,6 +312,7 @@ docs/
 ├── student-portal.md                # student procedure, states, privacy and support notes
 └── verification/
     ├── student-portal-release.md    # acceptance evidence per SC
+    ├── student-portal-accessibility.md # automated and manual accessibility evidence
     ├── student-portal-traceability.md
     ├── student-portal-usability.md  # SC-008/SC-009 protocol and results
     └── student-portal-scope-audit.md
@@ -338,7 +339,7 @@ No constitution violation requires justification. Deliberate choices:
 ## Success-Criterion Measurement (SC-008, SC-009)
 
 - **Participants**: 12 representative students from at least two classes, none involved in building the feature, recruited directly rather than represented by staff proxies; prepared accounts and data cover attendance, marks, a published result, fee reminders, and event reminders.
-- **SC-008**: the study is executed, not merely scripted. Each participant signs in and locates attendance, marks or results, fee reminders, and event reminders on the first attempt. At least 11 of 12 (90%) complete without facilitator correction; the median time from successful sign-in to the first relevant section is ≤ 60 seconds.
+- **SC-008**: the study is executed, not merely scripted. Each participant signs in and locates attendance, marks or results, fee reminders, and event reminders on the first attempt within two minutes. At least 11 of 12 (90%) complete without facilitator correction within two minutes; the median time from successful sign-in to the first relevant section is ≤ 60 seconds.
 - **SC-009**: after viewing a fee reminder, each participant states the remaining amount, due date, and that payment is not made in the portal; after viewing an event reminder, each states the event date and current status. At least 11 of 12 answer correctly on the first response.
 - **Evidence**: protocol, timings, individual results, and any exclusion decisions recorded in `docs/verification/student-portal-usability.md`; the release task runs the study and records the outcome.
 

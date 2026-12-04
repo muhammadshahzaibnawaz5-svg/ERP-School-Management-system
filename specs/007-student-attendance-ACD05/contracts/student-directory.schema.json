@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-directory.schema.json",
+  "title": "Student Directory Read Models for Student Attendance",
+  "description": "The read-only student identity, class membership, and account link values the attendance module consumes from the student directory owner. No approved student-module specification exists yet; this contract records what attendance needs and fails closed until the owner supplies it.",
+  "oneOf": [
+    { "$ref": "#/$defs/membershipResponse" },
+    { "$ref": "#/$defs/accountResolution" }
+  ],
+  "$defs": {
+    "membershipResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "studentId", "offeringId"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["member", "not_member", "unavailable"],
+          "description": "unavailable means the directory could not answer; attendance fails closed."
+        },
+        "studentId": { "type": "string", "format": "uuid" },
+        "offeringId": { "type": "string", "format": "uuid" },
+        "membership": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["startsOn", "endsOn"],
+              "properties": {
+                "startsOn": { "type": "string", "format": "date" },
+                "endsOn": { "type": "string", "format": "date" }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "accountResolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["linked", "not_linked", "ambiguous", "unavailable"],
+          "description": "Only linked may access the own-attendance route; not_linked and ambiguous return 403; unavailable returns 503."
+        },
+        "studentId": { "type": "string", "format": "uuid" }
+      }
+    }
+  }
+}

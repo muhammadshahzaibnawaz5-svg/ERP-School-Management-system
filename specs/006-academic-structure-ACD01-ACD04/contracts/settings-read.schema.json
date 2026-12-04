@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/academic-structure-settings-read.schema.json",
+  "title": "School Settings Read Model for Academic Structure",
+  "description": "The narrow, read-only settings view the academic-structure module consumes from the existing settings boundary. Settings retains ownership; the academic module never writes these values. The school time zone is authoritative for every date-sensitive decision. If it cannot be resolved, date-sensitive operations fail closed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "contractVersion", "contextId", "timeZone", "locale", "asOf"],
+  "properties": {
+    "kind": { "const": "schoolSettings" },
+    "contractVersion": { "const": "1.0" },
+    "contextId": { "type": "string", "format": "uuid" },
+    "timeZone": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "IANA time-zone name (for example, Asia/Karachi). Never a UTC offset, browser value, or server local zone.",
+      "examples": ["Asia/Karachi"]
+    },
+    "locale": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 35,
+      "description": "Approved school locale tag used for presentation",
+      "examples": ["en-PK", "ur-PK"]
+    },
+    "dateFormat": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Approved local date presentation pattern; dates remain stored and compared as ISO 8601 dates",
+      "examples": ["dd/MM/yyyy"]
+    },
+    "weekStartsOn": {
+      "type": "string",
+      "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+      "description": "Optional presentation preference only. Academic working weekdays are explicitly selected per calendar revision and are not inferred from this value."
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server time at which this read model was resolved"
+    }
+  }
+}

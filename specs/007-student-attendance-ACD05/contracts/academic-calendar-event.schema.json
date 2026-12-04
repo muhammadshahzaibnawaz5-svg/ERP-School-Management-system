@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/academic-calendar-event.schema.json",
+  "title": "Academic Calendar Revision Published Event",
+  "description": "The in-process event the academic-structure owner raises when a revision becomes the current Published revision. Student attendance consumes it to re-derive percentages and run one bounded alert sweep. Attendance never publishes a calendar revision and never writes academic structure. A missing or unresolvable payload is treated as unavailable, and attendance fails closed rather than guessing which dates changed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "sessionId", "revisionId", "startsOn", "endsOn", "workingWeekdays", "holidays"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server time the revision became current"
+    },
+    "sessionId": { "type": "string", "format": "uuid" },
+    "revisionId": { "type": "string", "format": "uuid" },
+    "previousRevisionId": {
+      "oneOf": [
+        { "type": "string", "format": "uuid" },
+        { "type": "null" }
+      ],
+      "description": "The revision that was current before this one, or null for the first publication"
+    },
+    "startsOn": {
+      "type": "string",
+      "format": "date",
+      "description": "Inclusive session start date carried with the revision"
+    },
+    "endsOn": {
+      "type": "string",
+      "format": "date",
+      "description": "Inclusive session end date carried with the revision"
+    },
+    "workingWeekdays": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+      }
+    },
+    "holidays": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["holidayId", "startsOn", "endsOn"],
+        "properties": {
+          "holidayId": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "maxLength": 200 },
+          "startsOn": { "type": "string", "format": "date" },
+          "endsOn": { "type": "string", "format": "date" }
+        }
+      }
+    },
+    "changedDates": {
+      "type": "array",
+      "description": "Optional hint of dates whose working status changed between the previous and new revision; when absent, attendance derives them from both revisions.",
+      "items": { "type": "string", "format": "date" }
+    },
+    "correlationId": { "type": "string", "format": "uuid" }
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/academic-structure-teacher-directory.schema.json",
+  "title": "Teacher Directory Read and Eligibility Change Models for Academic Structure",
+  "description": "The narrow read and notification models the academic-structure module consumes from the existing teacher directory. The directory owns teacher identity, display name, eligibility, eligibility effective date/reason, and the authenticated user-to-teacher link. The academic module stores only the stable teacher id on an assignment; it does not duplicate or edit teacher profile data.",
+  "oneOf": [
+    { "$ref": "#/$defs/TeacherRecord" },
+    { "$ref": "#/$defs/TeacherLookupBatch" },
+    { "$ref": "#/$defs/TeacherAccountLink" },
+    { "$ref": "#/$defs/TeacherEligibilityChangeBatch" },
+    { "$ref": "#/$defs/TeacherEligibilityChangeResult" }
+  ],
+  "$defs": {
+    "TeacherRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "contextId", "teacherId", "displayName", "eligible", "eligibilityEffectiveOn", "asOf"],
+      "properties": {
+        "kind": { "const": "teacher" },
+        "contractVersion": { "const": "1.0" },
+        "contextId": { "type": "string", "format": "uuid" },
+        "teacherId": { "type": "string", "format": "uuid" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "eligible": {
+          "type": "boolean",
+          "description": "Whether the teacher may receive a new assignment at asOf. False blocks creation and drives eligibility-loss reconciliation."
+        },
+        "eligibilityEffectiveOn": {
+          "type": "string",
+          "format": "date",
+          "description": "Date from which the current eligibility state applies, in the school-local calendar"
+        },
+        "eligibilityReasonCode": {
+          "type": ["string", "null"],
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Directory-owned safe reason code; never free-text personal data"
+        },
+        "asOf": { "type": "string", "format": "date-time" }
+      }
+    },
+    "TeacherLookupBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "contextId", "asOf", "teachers"],
+      "properties": {
+        "kind": { "const": "teacherLookupBatch" },
+        "contractVersion": { "const": "1.0" },
+        "contextId": { "type": "string", "format": "uuid" },
+        "asOf": { "type": "string", "format": "date-time" },
+        "teachers": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/TeacherRecord" }
+        }
+      }
+    },
+    "TeacherAccountLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "contextId", "userId", "state", "asOf"],
+      "properties": {
+        "kind": { "const": "teacherAccountLink" },
+        "contractVersion": { "const": "1.0" },
+        "contextId": { "type": "string", "format": "uuid" },
+        "userId": { "type": "string", "format": "uuid" },
+        "state": {
+          "type": "string",
+          "enum": ["linked", "not_linked", "ambiguous"],
+          "description": "linked means exactly one teacher identity resolves; ambiguous means more than one and must deny; not_linked means none and must deny"
+        },
+        "teacherId": { "type": ["string", "null"], "format": "uuid" },
+        "asOf": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "state": { "const": "linked" } }, "required": ["state"] },
+          "then": { "required": ["teacherId"], "properties": { "teacherId": { "type": "string", "format": "uuid" } } }
+        },
+        {
+          "if": { "properties": { "state": { "enum": ["not_linked", "ambiguous"] } }, "required": ["state"] },
+          "then": { "properties": { "teacherId": { "type": "null" } } }
+        }
+      ]
+    },
+    "TeacherEligibilityChangeBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "contextId", "receivedAt", "changes"],
+      "properties": {
+        "kind": { "const": "teacherEligibilityChangeBatch" },
+        "contractVersion": { "const": "1.0" },
+        "contextId": { "type": "string", "format": "uuid" },
+        "receivedAt": { "type": "string", "format": "date-time" },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["teacherId", "eligible", "effectiveOn"],
+            "properties": {
+              "teacherId": { "type": "string", "format": "uuid" },
+              "eligible": { "type": "boolean" },
+              "effectiveOn": {
+                "type": "string",
+                "format": "date",
+                "description": "School-local date from which the new eligibility state applies"
+              },
+              "reasonCode": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "description": "Directory-owned safe reason code; the academic module records teacher_ineligible on affected assignments"
+              },
+              "sourceReference": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "Optional directory change reference for tracing. Not stored as assignment evidence."
+              }
+            }
+          }
+        }
+      }
+    },
+    "TeacherEligibilityChangeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contractVersion", "contextId", "processedAt", "cancelled", "ended", "unchanged"],
+      "properties": {
+        "kind": { "const": "teacherEligibilityChangeResult" },
+        "contractVersion": { "const": "1.0" },
+        "contextId": { "type": "string", "format": "uuid" },
+        "processedAt": { "type": "string", "format": "date-time" },
+        "cancelled": { "type": "integer", "minimum": 0 },
+        "ended": { "type": "integer", "minimum": 0 },
+        "unchanged": { "type": "integer", "minimum": 0 },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["assignmentId", "action"],
+            "properties": {
+              "assignmentId": { "type": "string", "format": "uuid" },
+              "action": { "type": "string", "enum": ["cancelled", "ended", "unchanged"] },
+              "reasonCode": {
+                "type": "string",
+                "enum": ["teacher_ineligible"]
+              },
+              "effectiveOn": { "type": "string", "format": "date" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

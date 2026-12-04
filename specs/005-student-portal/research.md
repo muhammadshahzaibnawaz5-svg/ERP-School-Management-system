@@ -59,7 +59,7 @@ Transport failure, timeout, non-2xx, or schema-invalid output is mapped by the p
 
 ## R5 — Failure isolation, timeouts, and no stale fallback
 
-**Decision**: Each portal section reads only its own source. Home resolves identity and context once, calls Fees for its summary, and calls Events in parallel only when the context is active; otherwise the event summary is `unavailable` without an Events call. It does not call the three academic sources. Adapters enforce a 2-second timeout, validate the payload, and map any failure to `unavailable`. There is no automatic retry, shared cache, or stale fallback; the UI offers a safe retry. One failed source never blocks another section.
+**Decision**: Each portal section reads only its own source. Home resolves identity and context once, calls Fees for its summary only when the fee grant exists, and calls Events in parallel only when the context is active and the event grant exists; a missing grant is `not_granted` without a source call, and a non-active context makes the event summary `unavailable` without an Events call. It does not call the three academic sources. Adapters enforce a 2-second timeout, validate the payload, and map any failure to `unavailable`. There is no automatic retry, shared cache, or stale fallback; the UI offers a safe retry. One failed source never blocks another section.
 
 **Rationale**: The spec requires per-section unavailable states and forbids presenting stale or partial data as current. Read-through without a cache makes stale data structurally impossible. A bounded timeout prevents one slow dependency from consuming the request budget.
 
@@ -109,7 +109,7 @@ Transport failure, timeout, non-2xx, or schema-invalid output is mapped by the p
 
 ## R10 — Contract-first delivery before source modules exist
 
-**Decision**: Define JSON-Schema contracts for all source read models and an OpenAPI contract for the portal API. Implement fixture adapters that satisfy the same contracts for development, automated tests, and the quickstart. Fixture selection requires explicit `NODE_ENV=test` or `PORTAL_SOURCE_MODE=fixture`; production startup fails if real adapters are not configured.
+**Decision**: Define JSON-Schema contracts for all source read models and an OpenAPI contract for the portal API. Implement fixture adapters that satisfy the same contracts for development, automated tests, and the quickstart. Fixture selection requires explicit `PORTAL_SOURCE_MODE=fixture`; `NODE_ENV=test` alone does not enable fixtures. Production startup refuses fixture mode and fails if real adapters are not configured.
 
 **Rationale**: Academics, Fees, Events, and the identity link are not implemented yet. Contract-first adapters let the portal be built and verified without copying source data or inventing a second source of truth. Explicit fixture gating prevents sample data from reaching production.
 

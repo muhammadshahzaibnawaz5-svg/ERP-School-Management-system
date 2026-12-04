@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/student-attendance-audit-event.schema.json",
+  "title": "Student Attendance Audit Event",
+  "description": "Append-only, privacy-minimized evidence for one attendance decision, correction, threshold change, alert creation, delivery failure, or denial. Written in the same transaction as the change through the existing audit boundary. Student contact details, guardian data, credentials, message bodies, and unrelated personal data are never included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "actor", "action", "contextId", "target", "outcome", "correlationId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic ordering within the audit store, when supplied by the writer."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server clock at the transition this event proves."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "kind"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "kind": { "type": "string", "enum": ["user", "system"] }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "attendance.approved",
+        "attendance.rejected",
+        "attendance.corrected",
+        "attendance.threshold.changed",
+        "attendance.minimum.changed",
+        "attendance.alert.created",
+        "attendance.alert.delivery_failed",
+        "attendance.access.denied"
+      ]
+    },
+    "contextId": { "type": "string", "format": "uuid" },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["attendance_record", "attendance_settings", "attendance_alert", "attendance_percentage"]
+        },
+        "sessionId": { "type": "string", "format": "uuid" },
+        "offeringId": { "type": "string", "format": "uuid" },
+        "studentId": { "type": "string", "format": "uuid" },
+        "recordId": { "type": "string", "format": "uuid" },
+        "recordVersion": { "type": "integer", "minimum": 1 },
+        "attendanceDate": { "type": "string", "format": "date" },
+        "alertId": { "type": "string", "format": "uuid" },
+        "episodeId": { "type": "string", "format": "uuid" },
+        "settingsId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "outcome": { "type": "string", "enum": ["success", "denied"] },
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Submitted reason for a rejection or correction, or a safe reason code for a denial or failure."
+    },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "route": { "type": "string", "maxLength": 300 },
+        "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] }
+      }
+    },
+    "before": { "$ref": "#/$defs/snapshot" },
+    "after": { "$ref": "#/$defs/snapshot" },
+    "batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "succeeded", "skipped"],
+      "properties": {
+        "requested": { "type": "integer", "minimum": 0 },
+        "succeeded": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string", "enum": ["present", "absent"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "decidedByUserId": { "type": "string", "format": "uuid" },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "thresholdPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "minimumEligibleDates": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "present": { "type": "integer", "minimum": 0 },
+        "counted": { "type": "integer", "minimum": 0 },
+        "awaiting": { "type": "integer", "minimum": 0 },
+        "calculationDate": { "type": "string", "format": "date" },
+        "calendarRevisionId": { "type": "string", "format": "uuid" },
+        "deliveryState": { "type": "string", "enum": ["pending", "sent", "failed"] },
+        "deliveryAttempts": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

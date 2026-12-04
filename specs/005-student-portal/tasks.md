@@ -32,7 +32,7 @@
 - [ ] T001 Create the Student Portal backend module skeleton and export boundary in `backend/src/student-portal/student-portal.module.ts`
 - [ ] T002 [P] Create the protected route skeleton for `/portal`, `/portal/attendance`, `/portal/marks`, `/portal/results`, `/portal/fee-reminders`, and `/portal/event-reminders` in `frontend/src/app/portal-routes.tsx`
 - [ ] T003 [P] Configure Vitest, path aliases, setup files, and test timeouts for backend unit, integration, authorization, audit, and contract suites in `backend/vitest.config.ts`
-- [ ] T004 [P] Configure Playwright Chromium projects for the documented viewports (320×568, 360×640, 768×1024, 1280×800, 1440×900), breakpoint checks at 480/768/1024 px, 200% text enlargement and 400% reflow runs, fixture web servers, trace capture, and axe integration in `frontend/playwright.config.ts`
+- [ ] T004 [P] Configure Playwright Chromium projects for the documented viewports (320×568, 360×640, 768×1024, 1024×800, 1280×900, 1440×900), breakpoint checks at 480/768/1024 px, 200% text enlargement and 400% reflow runs, fixture web servers, trace capture, and axe integration in `frontend/playwright.config.ts`
 - [ ] T005 [P] Create the externalized Student Portal English resource skeleton for states, sections, reminders, and accessibility labels in `frontend/src/i18n/student-portal.en.json`
 - [ ] T006 [P] Implement explicit `PORTAL_SOURCE_MODE` parsing and production fixture refusal in `backend/src/student-portal/adapters/portal-source-mode.ts`
 - [ ] T007 [P] Create the deterministic fixture manifest covering every quickstart principal, source state, and fault mode in `backend/test/fixtures/student-portal/manifest.json`
@@ -52,7 +52,7 @@
 
 ### Foundational Tests
 
-- [ ] T011 [P] Write failing contract tests for all six source schemas: closed objects with `additionalProperties: false`, `contractVersion` equal to `"1.0"`, required fields, enum values, array bounds, two-decimal positive `PKR` amounts (reject `0.00`), percentages 0–100 with at most two decimals, `total > 0`, cross-field `score ≤ total`, `totalScore ≤ totalMax`, `endsOn ≥ startsOn`, `endsAt ≥ startsAt`, ISO dates, offset-bearing timestamps, and rejection of `unavailable` from source success models in `backend/test/contract/source-contract.validation.spec.ts` (FR-033, FR-035; SC-012)
+- [ ] T011 [P] Write failing contract tests for all six contract JSON Schemas (five source read models plus the portal audit event): closed objects with `additionalProperties: false`, `contractVersion` equal to `"1.0"`, required fields, enum values, array bounds, two-decimal positive `PKR` amounts (reject `0.00`), percentages 0–100 with at most two decimals, `total > 0`, cross-field `score ≤ total`, `totalScore ≤ totalMax`, `endsOn ≥ startsOn`, `endsAt ≥ startsAt`, ISO dates, offset-bearing timestamps, and rejection of `unavailable` from source success models in `backend/test/contract/source-contract.validation.spec.ts` (FR-033, FR-035; SC-012)
 - [ ] T012 [P] Write failing unit tests for context and section state mapping, including `active`, `no_active_session`, `enrollment_ended`, `unresolved`, and `available`/`empty`/`not_yet_available`/`unavailable` separation in `backend/test/unit/section-state.spec.ts` (FR-014, FR-020, FR-023, FR-030, FR-034, FR-042)
 - [ ] T013 [P] Write failing unit tests for the next-seven-calendar-day school-time window, nearest-first ordering, postponed current schedule, cancelled `originalStartsAt` ordering, and completed-event exclusion in `backend/test/unit/reminder-window.spec.ts` (FR-028, FR-029; SC-006)
 - [ ] T014 [P] Write failing unit tests proving response allowlists exclude student, session, and source identifiers, approval flags, audience rules, other-student data, ranks, averages, positions, payment fields, and registration fields in `backend/test/unit/privacy-filter.spec.ts` (FR-005, FR-019, FR-033; SC-002)
@@ -123,9 +123,9 @@
 - [ ] T052 [P] [US1] Write failing integration tests for authenticated home access, non-student and unlinked/ambiguous denial, left/graduated/transferred ended-enrollment denial with session revocation, revocation failure still denying access, missing/expired/revoked-session 401, and no data in any denial body in `backend/test/integration/portal-access.integration.spec.ts` (FR-001–FR-009; SC-001)
 - [ ] T053 [P] [US1] Write failing authorization tests for the base `student.portal.access` capability, student-role requirement, and homed `not_granted` section states in `backend/test/authorization/portal-authorization.spec.ts` (FR-004, FR-039; SC-001)
 - [ ] T054 [P] [US1] Write failing audit tests for authentication-boundary sign-in success/failure/sign-out/expiry/lockout event reuse without portal duplicates, denial, ended-enrollment revocation, and successful home reads with overall `sectionState`, independent fee/event `summaryStates`, required `studentId`, and no names, amounts, scores, or event titles in `backend/test/audit/portal-access.audit.spec.ts` (FR-006, FR-038; SC-012)
-- [ ] T055 [P] [US1] Write failing home integration tests for viewer/context rendering, authorized navigation, fee/event summary caps and counts, hidden counts in non-available summaries, active-context-only Events calls, summary subset rules, non-active context restrictions, and per-summary failure isolation in `backend/test/integration/home.integration.spec.ts` (FR-032, FR-040; SC-013)
+- [ ] T055 [P] [US1] Write failing home integration tests for viewer/context rendering, authorized navigation, fee/event summary caps and counts, hidden counts in non-available summaries, active-context-and-grant-only Events calls, summary subset rules, non-active context restrictions, and per-summary failure isolation in `backend/test/integration/home.integration.spec.ts` (FR-032, FR-040; SC-013)
 - [ ] T056 [P] [US1] Write failing integration tests for `Cache-Control: no-store`, `Pragma: no-cache`, absent ETag on private responses, and no internal identifiers in home JSON or URLs in `backend/test/integration/no-store.integration.spec.ts` (FR-008, FR-033; SC-002)
-- [ ] T057 [P] [US1] Write failing home context tests for `no_active_session` and `unresolved` returning unavailable academic/event navigation with fees still attempted and no guessed session, class, or audience in `backend/test/integration/home-context-failures.integration.spec.ts` (FR-042; SC-015)
+- [ ] T057 [P] [US1] Write failing home context tests for `no_active_session` and `unresolved` returning unavailable academic/event navigation with fees still attempted when granted and no guessed session, class, or audience in `backend/test/integration/home-context-failures.integration.spec.ts` (FR-042; SC-015)
 - [ ] T058 [P] [US1] Write failing Playwright tests for sign-in, invalid credentials, locked account and repeated-failure messaging, disabled account, non-student denial, unlinked/ambiguous denial, left/graduated/transferred denial, home visibility, and sign-out in `frontend/e2e/student-portal-auth.spec.ts` (FR-001–FR-008; SC-001)
 - [ ] T059 [P] [US1] Write failing Playwright tests for two accounts on one browser profile, inactivity expiry, explicit session expiry, sign-out, Back navigation, bfcache restore, and a second tab revealing no prior content in `frontend/e2e/student-portal-session.spec.ts` (FR-007–FR-009; SC-002)
 
@@ -137,7 +137,7 @@
 - [ ] T063 [P] [US1] Implement the home response DTO with section states, fee summary, event summary, caps, reason codes, grant-equivalent summary states, and no hidden `totalCount` or items in `empty`/`unavailable`/`not_granted` in `backend/src/student-portal/api/dto/home-view.dto.ts` (FR-040)
 - [ ] T064 [P] [US1] Implement safe Problem Details mapping for 401, 403, 503, and unavailable responses with correlation ids, a static detail capped at 200 characters, and no stack traces or raw source text in `backend/src/student-portal/api/portal-problem-details.ts` (FR-006, FR-034, FR-035)
 - [ ] T065 [P] [US1] Implement the no-store response interceptor for every `/portal` response in `backend/src/student-portal/api/no-store.interceptor.ts` (FR-008, FR-033)
-- [ ] T066 [US1] Implement home composition that resolves access once, checks all five section grants, calls Fees always, calls Events only for active context, and never calls attendance, marks, or results from home in `backend/src/student-portal/application/home.service.ts` (FR-040, FR-042)
+- [ ] T066 [US1] Implement home composition that resolves access once, checks all five section grants, calls Fees when its grant exists (including non-active contexts), calls Events only for active context and an event grant, and never calls attendance, marks, or results from home in `backend/src/student-portal/application/home.service.ts` (FR-040, FR-042)
 - [ ] T067 [US1] Implement `GET /portal/home` in `backend/src/student-portal/api/home.controller.ts` with controller-level auth, base capability, no-store, and audit-before-data behavior (FR-001–FR-009, FR-038, FR-040)
 - [ ] T068 [P] [US1] Implement the typed portal API client that never persists private query data in `frontend/src/features/student-portal/hooks/portal-api-client.ts` (FR-033)
 - [ ] T069 [P] [US1] Implement the TanStack Query home hook with explicit 401/403/503 handling and no stale-data fallback in `frontend/src/features/student-portal/hooks/use-portal-home.ts` (FR-034, FR-035)
@@ -231,11 +231,12 @@
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T115 [P] [US4] Write failing contract tests for `GET /portal/fee-reminders`, `PKR` currency, `^\d{1,12}\.\d{2}$` amounts, ISO due dates, owner-supplied `upcoming`/`overdue`, and forbidden payment/receipt/challan/adjustment/waiver fields in `backend/test/contract/fees.contract.spec.ts` (FR-021–FR-025; SC-005)
+- [ ] T115 [P] [US4] Write failing contract tests for `GET /portal/fee-reminders`, `PKR` currency, two-decimal positive amounts (reject `0.00`), ISO due dates, owner-supplied `upcoming`/`overdue`, and forbidden payment/receipt/challan/adjustment/waiver fields in `backend/test/contract/fees.contract.spec.ts` (FR-021–FR-025; SC-005)
 - [ ] T116 [P] [US4] Write failing integration tests for fees available, empty, overdue, upcoming, source timeout, malformed payload, no section grant, and loading while context is `no_active_session` or `unresolved` in `backend/test/integration/fee-reminders.integration.spec.ts` (FR-021–FR-023, FR-042; SC-005, SC-007, SC-015)
 - [ ] T117 [P] [US4] Write failing authorization tests for fee section allow/deny, home `not_granted`, direct URL denial, and other-student fee isolation in `backend/test/authorization/fee-reminders.authorization.spec.ts` (FR-004, FR-005; SC-001)
 - [ ] T118 [P] [US4] Write failing home fee-summary tests proving the three-item cap, full visible count only in `available`, section-subset items, Fees-supplied order, and absent items/count in `empty`/`unavailable`/`not_granted` in `backend/test/integration/home-fee-summary.integration.spec.ts` (FR-040; SC-013)
 - [ ] T119 [P] [US4] Write failing Playwright tests for fee available, overdue text, empty, unavailable, retry, PKR formatting, home summary, and absence of payment actions in `frontend/e2e/student-portal-fees.spec.ts` (FR-021–FR-025; SC-005, SC-009)
+- [ ] T128 [P] [US4] Write failing home fee-summary state tests for empty, unavailable, `not_granted`, and independent failure isolation without stale items in `backend/test/integration/home-fee-summary-states.integration.spec.ts` (FR-040; SC-013)
 
 ### Implementation for User Story 4
 
@@ -247,7 +248,6 @@
 - [ ] T125 [US4] Register `/portal/fee-reminders` behind the portal session boundary in `frontend/src/app/portal-routes.tsx` (FR-001, FR-009)
 - [ ] T126 [US4] Add US4 fee, overdue, empty, and informational strings to `frontend/src/i18n/student-portal.en.json` (FR-025, FR-034, FR-037)
 - [ ] T127 [US4] Register the fee controller and service in `backend/src/student-portal/student-portal.module.ts` (FR-004, FR-021)
-- [ ] T128 [P] [US4] Write failing home fee-summary state tests for empty, unavailable, `not_granted`, and independent failure isolation without stale items in `backend/test/integration/home-fee-summary-states.integration.spec.ts` (FR-040; SC-013)
 
 **Checkpoint**: User Story 4 works independently after US1 and preserves the informational-only boundary.
 
@@ -261,7 +261,7 @@
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T129 [P] [US5] Write failing contract tests for `GET /portal/event-reminders`, lifecycle enums, null `currentSchedule` for cancelled events, required schedule for published/postponed, `endsAt ≥ startsAt`, and forbidden audience/cost/registration/messaging fields in `backend/test/contract/events.contract.spec.ts` (FR-026–FR-031; SC-006)
+- [ ] T129 [P] [US5] Write failing contract tests for the event source model consumed by `GET /portal/event-reminders`: lifecycle enums, null `currentSchedule` for cancelled events, required schedule for published/postponed, `endsAt ≥ startsAt`, and forbidden audience/cost/registration/messaging fields, plus the portal response shape in `backend/test/contract/events.contract.spec.ts` (FR-026–FR-031; SC-006)
 - [ ] T130 [P] [US5] Write failing integration tests for events available, empty, published, postponed, cancelled, completed, audience mismatch, out-of-window, source timeout, malformed payload, missing time zone, no active session, and unresolved enrollment in `backend/test/integration/event-reminders.integration.spec.ts` (FR-026–FR-031, FR-042; SC-006, SC-007, SC-015)
 - [ ] T131 [P] [US5] Write failing authorization tests for event section allow/deny, home `not_granted`, direct URL denial, and no hint of unpublished or untargeted events in `backend/test/authorization/event-reminders.authorization.spec.ts` (FR-004, FR-005, FR-027; SC-001)
 - [ ] T132 [P] [US5] Write failing home event-summary tests proving nearest-first three-item cap, full visible count only in `available`, section-subset items, cancelled-notice handling, empty/unavailable states without hidden counts, and no Events call in non-active context in `backend/test/integration/home-event-summary.integration.spec.ts` (FR-040, FR-042; SC-013)
@@ -271,7 +271,7 @@
 
 - [ ] T134 [US5] Implement the event reminder use case with school-time-zone windowing, nearest-first ordering, current schedules, cancellation notices, and no completed/unpublished/untargeted data in `backend/src/student-portal/application/event-reminders.service.ts` (FR-026–FR-031, FR-042)
 - [ ] T135 [US5] Implement `GET /portal/event-reminders` with section authorization and audit-before-data behavior in `backend/src/student-portal/api/event-reminders.controller.ts` (FR-004, FR-026, FR-038)
-- [ ] T136 [P] [US5] Implement the event reminder response DTO with context, state, lifecycle, optional current schedule, `retryable`, and reason code in `backend/src/student-portal/api/dto/event-reminders-view.dto.ts` (FR-028–FR-030, FR-032, FR-034)
+- [ ] T136 [P] [US5] Implement the event reminder response DTO with context, state, lifecycle, lifecycle-conditioned current `startsAt`/`endsAt`/`location`, `retryable`, and reason code in `backend/src/student-portal/api/dto/event-reminders-view.dto.ts` (FR-028–FR-030, FR-032, FR-034)
 - [ ] T137 [P] [US5] Implement the informational event reminder card with title, current schedule, location, cancellation notice, and no registration/RSVP/ticket/cost/messaging affordance in `frontend/src/features/student-portal/components/event-reminder-card.tsx` (FR-029, FR-031)
 - [ ] T138 [US5] Implement the event reminders page with available, empty, and unavailable states in `frontend/src/features/student-portal/pages/event-reminders-page.tsx` (FR-030, FR-034–FR-036)
 - [ ] T139 [US5] Register `/portal/event-reminders` behind the portal session boundary in `frontend/src/app/portal-routes.tsx` (FR-001, FR-009)
@@ -298,9 +298,9 @@
 - [ ] T151 [P] Write the student procedure, supported states, privacy notes, and support boundaries in `docs/student-portal.md`
 - [ ] T152 [P] Write the STU-01–STU-04 to FR/SC/task/test traceability matrix with no orphan requirements, no product SC claimed for delivery-only checks such as T146, and explicit SC-008/SC-009/SC-010 execution evidence in `docs/verification/student-portal-traceability.md`
 - [ ] T153 [P] Record the scope audit against every explicit exclusion and confirm no new role or broadened permission in `docs/verification/student-portal-scope-audit.md` (FR-039; SC-011)
-- [ ] T154 [P] Write and execute the SC-008/SC-009 scripted usability and comprehension study with 12 representative students (not proxies), recording the protocol, participants, tasks, timings, responses, and result tables in `docs/verification/student-portal-usability.md`
+- [ ] T154 [P] Write and execute the SC-008/SC-009 scripted usability and comprehension study with 12 representative students (not proxies), recording the protocol, participants, tasks, first-attempt two-minute completion, median time to first section, first-response comprehension, and result tables in `docs/verification/student-portal-usability.md`
 - [ ] T155 Run all quickstart automated commands in fixture mode, execute Scenario 12 including the documented viewports, text enlargement, contrast, and manual keyboard/screen-reader review, verify the existing audit backup/restore preserves append-only events, and capture pass/fail evidence, response headers, audit samples, performance delivery checks, and scenario results in `docs/verification/student-portal-release.md`
-- [ ] T156 Update `docs/verification/student-portal-traceability.md` with final task and test evidence, confirm every STU-01–STU-04 requirement is covered, and record the residual identity dependency gap: `ROL-01`–`ROL-03` do not supply user-role assignment or student-account linkage, so production remains denied until an approved boundary supplies both
+- [ ] T156 Update `docs/verification/student-portal-traceability.md` with final task and test evidence, confirm every STU-01–STU-04 requirement is covered, and record the residual dependency gap: `ROL-01`–`ROL-03` do not supply user-role assignment or student-account linkage, so production remains denied until an approved boundary supplies both; the Academics, Fees, Events, Settings, and audit adapters must also be supplied by their owners because fixtures are never a production fallback
 
 **Checkpoint**: All stories pass independently and together; evidence is recorded; the feature remains read-only and within STU-01–STU-04.
 
@@ -314,7 +314,7 @@
 | US2 View my own attendance | STU-02 (attendance) | FR-010–FR-014, FR-032–FR-037, FR-041–FR-042 | SC-003, SC-007, SC-010, SC-014, SC-015 | T082–T095 |
 | US3 View my own marks and results | STU-02 (marks/results) | FR-015–FR-020, FR-032–FR-037, FR-041–FR-042 | SC-004, SC-007, SC-010, SC-014, SC-015 | T096–T114 |
 | US4 Receive my own fee reminders | STU-03 | FR-021–FR-025, FR-032–FR-037, FR-040 | SC-005, SC-009, SC-013 | T115–T128 |
-| US5 Receive my own event reminders | STU-04 | FR-026–FR-031, FR-032–FR-037, FR-040 | SC-006, SC-013 | T129–T141 |
+| US5 Receive my own event reminders | STU-04 | FR-026–FR-031, FR-032–FR-037, FR-040 | SC-006, SC-010, SC-013 | T129–T141 |
 | Cross-cutting quality and evidence | STU-01–STU-04 | FR-032–FR-039, FR-042 | SC-007–SC-015 | T142–T156 |
 
 **Dependency note**: The identity student link, student-role assignment, Academics, Fees, Events, and Settings boundaries are external dependencies. `ROL-01`–`ROL-03` cover role creation, permission assignment, and user creation only; they do not supply user-to-role assignment or a student-to-account link. Fixtures are development/test only. Until an approved production boundary supplies both, the portal must deny access rather than fabricate a link, session, enrollment, or source response.

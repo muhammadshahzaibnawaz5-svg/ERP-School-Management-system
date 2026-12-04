@@ -143,7 +143,7 @@ Rules:
 - `enrollment_ended` is a known, authoritative end, not a source failure. A missing enrollment record alone is not an ended enrollment; the owner must supply an authoritative end reason.
 - `unresolved` is the safe state for a source failure, missing enrollment, or multiple enrollments. It is not `empty`.
 - The Academics owner must distinguish a known ended enrollment from an unresolved lookup; the portal cannot infer leaver status from the absence of a row.
-- Every attendance, marks, or results response must carry the same `sessionId` as `activeSession.sessionId`. A mismatch is a contract violation and yields `unavailable`; prior-session data is never shown.
+- Every attendance, marks, or results source response must carry the same `sessionId` as `activeSession.sessionId`. A mismatch is a contract violation and yields `unavailable`; prior-session data is never shown.
 
 ### 4.3 `AttendanceReadModel`
 
@@ -392,7 +392,7 @@ Rules:
 - The active session name is carried once by `context.sessionName`; section views do not duplicate it.
 - `retryable` is true only for `unavailable`.
 - `empty`, `not_yet_available`, and `unavailable` carry no data arrays and no values.
-- An attendance, marks, or results response whose `sessionId` differs from the context's `activeSession.sessionId` is a contract violation and is presented as `unavailable`; prior-session data is never shown.
+- An attendance, marks, or results source response whose `sessionId` differs from the context's `activeSession.sessionId` is a contract violation and is presented as `unavailable`; prior-session data is never shown.
 - Fees can load when the academic context is `no_active_session` or `unresolved`; events are unavailable because they require a current enrollment and active session. Neither section ever requires a guessed academic context.
 - A cancelled event has no `startsAt`/`endsAt`; it is rendered as a cancellation notice.
 - No section view exposes a student identifier, source identifier, approval flag, audience rule, or payment/registration action.

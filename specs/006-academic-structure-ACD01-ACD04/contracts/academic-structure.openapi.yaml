@@ -1,0 +1,1614 @@
+openapi: 3.1.0
+info:
+  title: Academic Structure and Calendar Planning API
+  version: 1.0.0
+  description: |
+    Academic structure, calendar planning, working days, holidays, and teacher-to-class assignment
+    (ACD-01 to ACD-04).
+
+    Rules enforced by every operation:
+    - The caller is authenticated and the active school context is resolved server-side.
+    - Seven separately assignable capabilities: `academic.structure.view`, `academic.structure.manage`,
+      `academic.calendar.manage`, `academic.calendar.publish`, `academic.assignment.manage`,
+      `academic.lifecycle.manage`, and `academic.assignment.own.view`. Deny by default.
+    - Authorization is re-evaluated per request. A supplied identifier, prior access, or visible control
+      never substitutes for a grant.
+    - Client-supplied context, actor, lifecycle status, derived working-day result, teacher eligibility,
+      or assignment status is never trusted.
+    - Session and class codes are unique after NFKC, trim, internal-whitespace collapse, and case folding.
+    - Sessions are inclusive and never overlap. Only one session is Active.
+    - Published calendar revisions are immutable; a change creates a Draft revision copied forward.
+    - Teacher assignment identity and effective dates are immutable. Corrections end or cancel and recreate.
+    - Responses are private (`Cache-Control: no-store`) and use allowlisted fields only.
+    - This API contains no timetable, attendance, examination, marks, results, report cards, test sessions,
+      subjects, sections, rooms, enrollment, or teacher profile management.
+  contact:
+    name: Academic Structure module owner
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Sessions
+  - name: Classes
+  - name: Offerings
+  - name: Calendar
+  - name: Assignments
+  - name: Teacher self-service
+paths:
+  /academic/sessions:
+    get:
+      tags: [Sessions]
+      summary: List academic sessions
+      description: Requires `academic.structure.view`. Returns retained sessions in stable start-date order.
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated sessions
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Sessions]
+      summary: Create a Draft session
+      description: |
+        Requires `academic.structure.manage`. Creates the session and its single calendar identity in one
+        transaction. Codes are normalized and must be unique. Inclusive ranges must not overlap any
+        retained session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionCreateRequest' }
+      responses:
+        '201':
+          description: Draft session created with its empty calendar
+          headers:
+            Location:
+              schema: { type: string }
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Sessions]
+      summary: Get one session
+      description: Requires `academic.structure.view`.
+      responses:
+        '200':
+          description: Session detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    patch:
+      tags: [Sessions]
+      summary: Update a session
+      description: |
+        Requires `academic.structure.manage`. Draft may change its code, name, and dates. Active may change
+        only its display name. Closed and Archived are read-only. A Draft date change is rejected when any
+        holiday or assignment would fall outside the new range; the response names each conflicting record.
+        `version` must match the current version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionUpdateRequest' }
+      responses:
+        '200':
+          description: Updated session
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [Sessions]
+      summary: Delete an unused Draft session
+      description: |
+        Requires `academic.structure.manage`. Allowed only for a Draft with no offering, calendar revision,
+        holiday, or assignment. `version` must match. Used sessions are never deleted.
+      parameters:
+        - $ref: '#/components/parameters/VersionQuery'
+      responses:
+        '204':
+          description: Unused Draft deleted with its empty calendar
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/activate:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Activate a Draft session
+      description: |
+        Requires `academic.lifecycle.manage`. Requires the school-local date inside the range, at least one
+        available offering whose class is Active, a current Published revision with at least one working
+        weekday, and no other Active session. Locks the code and dates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Session activated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/close:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Close an Active session
+      description: |
+        Requires `academic.lifecycle.manage`. Allowed only when the school-local date is on or after the
+        session end date. Closes the calendar in the same transaction. History remains readable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Session closed
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Archive a Closed session
+      description: Requires `academic.lifecycle.manage`. Archived sessions are read-only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Session archived
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/offerings:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Offerings]
+      summary: List session-class offerings
+      description: Requires `academic.structure.view`. Includes removed offerings as history.
+      parameters:
+        - name: includeRemoved
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Offerings for the session
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Offering' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Offerings]
+      summary: Add an Active class to a Draft or Active session
+      description: |
+        Requires `academic.structure.manage`. The session must be Draft or Active and the class Active.
+        Only one offering may exist per session/class pair. A removed pair remains unique.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferingCreateRequest' }
+      responses:
+        '201':
+          description: Offering created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offering' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/offerings/{offeringId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/OfferingId'
+    delete:
+      tags: [Offerings]
+      summary: Remove an offering
+      description: |
+        Requires `academic.structure.manage`. Soft removal is allowed only when no Planned or Active
+        assignment references the offering and the session is Draft or Active. History remains.
+      responses:
+        '200':
+          description: Offering marked removed
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offering' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/classes:
+    get:
+      tags: [Classes]
+      summary: List reusable classes
+      description: Requires `academic.structure.view`.
+      parameters:
+        - $ref: '#/components/parameters/ClassStatusFilter'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated classes
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Classes]
+      summary: Create a class
+      description: Requires `academic.structure.manage`. Codes are normalized and must be unique across all retained states.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassCreateRequest' }
+      responses:
+        '201':
+          description: Class created as Active
+          headers:
+            Location:
+              schema: { type: string }
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/classes/{classId}:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    get:
+      tags: [Classes]
+      summary: Get one class
+      description: Requires `academic.structure.view`.
+      responses:
+        '200':
+          description: Class detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    patch:
+      tags: [Classes]
+      summary: Update a class
+      description: |
+        Requires `academic.structure.manage`. The code is editable only before the first offering references
+        the class. The name is editable until Archived. `version` must match.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassUpdateRequest' }
+      responses:
+        '200':
+          description: Updated class
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/classes/{classId}/inactivate:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    post:
+      tags: [Classes]
+      summary: Inactivate a class
+      description: |
+        Requires `academic.structure.manage`. Prevents new offerings and assignments; historical offerings,
+        calendars, holidays, and assignments remain.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Class inactivated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/classes/{classId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    post:
+      tags: [Classes]
+      summary: Reactivate an Inactive class
+      description: Requires `academic.structure.manage`. The code is unchanged; inactive/archived codes are never reused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Class reactivated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/classes/{classId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ClassId'
+    post:
+      tags: [Classes]
+      summary: Archive an Inactive class
+      description: |
+        Requires `academic.structure.manage`. Blocked while any current or future offering or live
+        assignment requires the class. The response names blockers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Class archived
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Calendar]
+      summary: Get a session calendar and revision history
+      description: Requires `academic.structure.view`. Returns the current Published revision, the Draft if any, and all retained revision summaries.
+      responses:
+        '200':
+          description: Calendar view
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Calendar]
+      summary: List calendar revisions
+      description: Requires `academic.structure.view`.
+      responses:
+        '200':
+          description: Revision history
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CalendarRevisionSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Calendar]
+      summary: Create a Draft calendar revision
+      description: |
+        Requires `academic.calendar.manage`. Copies the current Published revision's weekdays and holidays
+        forward. If none is Published, starts empty. Only one Draft may exist; a second request conflicts.
+        A closed calendar is rejected.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRevisionRequest' }
+      responses:
+        '201':
+          description: Draft revision created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarRevisionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions/{revisionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/RevisionId'
+    get:
+      tags: [Calendar]
+      summary: Get a revision with its weekdays and holidays
+      description: Requires `academic.structure.view`. Draft, Published, and Superseded revisions are readable.
+      responses:
+        '200':
+          description: Revision detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarRevisionDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [Calendar]
+      summary: Discard an unpublished Draft revision
+      description: |
+        Requires `academic.calendar.manage`. Allowed only for a Draft that was never published. Published
+        and Superseded revisions are never deleted. `version` must match.
+      parameters:
+        - $ref: '#/components/parameters/VersionQuery'
+      responses:
+        '204':
+          description: Draft revision discarded with its weekday and holiday rows
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions/{revisionId}/working-weekdays:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/RevisionId'
+    put:
+      tags: [Calendar]
+      summary: Replace the Draft revision's working weekdays
+      description: |
+        Requires `academic.calendar.manage`. Only a Draft revision of an open calendar may change. The set
+        is replaced atomically; duplicates are rejected. At least one weekday is required before publish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkingWeekdaysRequest' }
+      responses:
+        '200':
+          description: Weekday set replaced
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarRevisionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions/{revisionId}/holidays:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/RevisionId'
+    post:
+      tags: [Calendar]
+      summary: Add a holiday to a Draft revision
+      description: |
+        Requires `academic.calendar.manage`. The whole range must lie inside the session and must not
+        overlap another holiday in the same revision. Weekend holidays are retained and do not reduce the
+        working-day count.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HolidayCreateRequest' }
+      responses:
+        '201':
+          description: Holiday created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions/{revisionId}/holidays/{holidayId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/RevisionId'
+      - $ref: '#/components/parameters/HolidayId'
+    patch:
+      tags: [Calendar]
+      summary: Update a holiday in a Draft revision
+      description: Requires `academic.calendar.manage`. `version` must match the revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HolidayUpdateRequest' }
+      responses:
+        '200':
+          description: Holiday updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [Calendar]
+      summary: Delete a holiday from a Draft revision
+      description: Requires `academic.calendar.manage`. `version` must match the revision.
+      parameters:
+        - $ref: '#/components/parameters/VersionQuery'
+      responses:
+        '204':
+          description: Holiday deleted from the Draft snapshot
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/revisions/{revisionId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/RevisionId'
+    post:
+      tags: [Calendar]
+      summary: Publish a Draft revision
+      description: |
+        Requires `academic.calendar.publish`. Requires at least one working weekday, an open calendar, and a
+        non-closed session. The prior current Published revision becomes Superseded in the same transaction.
+        `version` must match the Draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionRequest' }
+      responses:
+        '200':
+          description: Revision published as the sole current revision
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarRevisionDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/calendar/preview:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Calendar]
+      summary: Preview derived working dates
+      description: |
+        Requires `academic.structure.view`. Previews a Draft or Published revision. Without `revisionId`,
+        previews the Draft if one exists, otherwise the current Published revision. The result is derived,
+        never stored. Optional `from`/`to` narrow the range but must remain inside the session.
+      parameters:
+        - name: revisionId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Derived calendar preview
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarPreview' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/sessions/{sessionId}/working-dates:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Calendar]
+      summary: Read operational working dates from the current Published revision
+      description: |
+        Requires `academic.structure.view`. Returns only the current Published revision; a Draft never
+        affects this result. This is the stable read boundary for later academic features.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Operational working dates
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkingDates' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/assignments:
+    get:
+      tags: [Assignments]
+      summary: List teacher assignments
+      description: |
+        Requires `academic.structure.view` or `academic.assignment.manage`. Filters are combinable. The
+        derived lifecycle uses the current school-local date from settings.
+      parameters:
+        - name: sessionId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: classId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: offeringId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: teacherId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: lifecycle
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/AssignmentLifecycle' }
+        - name: effectiveOn
+          in: query
+          required: false
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated assignment summaries
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Assignments]
+      summary: Create a teacher assignment
+      description: |
+        Requires `academic.assignment.manage`. The teacher must be eligible, the class Active, the offering
+        available, and the session Draft or Active. Effective dates lie inside the session. A live overlap
+        for the same teacher and offering is rejected with the conflicting assignment identified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignmentCreateRequest' }
+      responses:
+        '201':
+          description: Assignment created
+          headers:
+            Location:
+              schema: { type: string }
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/assignments/{assignmentId}:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    get:
+      tags: [Assignments]
+      summary: Get one assignment
+      description: |
+        Requires `academic.structure.view` or `academic.assignment.manage`. Teachers must use the
+        self-service route.
+      responses:
+        '200':
+          description: Assignment detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/assignments/{assignmentId}/end:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    post:
+      tags: [Assignments]
+      summary: End an Active assignment early
+      description: |
+        Requires `academic.assignment.manage`. Allowed only for a currently Active assignment. The
+        effective end date must be on or after the school-local date and inside the recorded range. The
+        recorded period and identity remain unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EndAssignmentRequest' }
+      responses:
+        '200':
+          description: Assignment ended
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/assignments/{assignmentId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/AssignmentId'
+    post:
+      tags: [Assignments]
+      summary: Cancel a Planned assignment
+      description: |
+        Requires `academic.assignment.manage`. Allowed only before the effective start date. The recorded
+        teacher, offering, effective dates, and prior state remain available.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelAssignmentRequest' }
+      responses:
+        '200':
+          description: Assignment cancelled
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /academic/me/assignments:
+    get:
+      tags: [Teacher self-service]
+      summary: List the caller's own current and future assignments
+      description: |
+        Requires `academic.assignment.own.view` and a resolvable teacher-account link. Returns only the
+        caller's own non-cancelled assignments whose recorded end is on or after the school-local date.
+        Scanning or supplying another teacher id is impossible on this route. A `not_linked` or
+        `ambiguous` account link denies with `403` and code `teacher_link_unavailable`, disclosing no
+        assignment, teacher, or class detail; an unreachable teacher directory returns `503
+        teacher_directory_unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: The caller's own current and future assignments
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignmentPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    NoStore:
+      description: Private, uncached response
+      schema: { type: string, const: 'no-store' }
+  parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ClassId:
+      name: classId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OfferingId:
+      name: offeringId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RevisionId:
+      name: revisionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    HolidayId:
+      name: holidayId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    VersionQuery:
+      name: version
+      in: query
+      required: true
+      description: Expected current version for optimistic concurrency
+      schema: { type: integer, minimum: 1 }
+    StatusFilter:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/SessionStatus' }
+    ClassStatusFilter:
+      name: status
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/ClassStatus' }
+    Search:
+      name: search
+      in: query
+      required: false
+      description: Case-insensitive substring search over code and display name
+      schema: { type: string, maxLength: 100 }
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+  responses:
+    Unauthorized:
+      description: No authenticated principal
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Capability missing for this context, or the record is outside the caller's scope
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Record not found or not visible in this context
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationFailed:
+      description: Request validation failed; non-conflicting values remain available for correction
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: |
+        Duplicate identity, overlap, lifecycle conflict, stale version, locked field, dependency conflict, or
+        invalid state transition. No partial state is created. `conflicts` names known blocking records.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DependencyUnavailable:
+      description: A required dependency (settings time zone, teacher directory, or audit writer) is unavailable; no state changed
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    SessionStatus:
+      type: string
+      enum: [draft, active, closed, archived]
+    ClassStatus:
+      type: string
+      enum: [active, inactive, archived]
+    CalendarRevisionStatus:
+      type: string
+      enum: [draft, published, superseded]
+    AssignmentLifecycle:
+      type: string
+      enum: [planned, active, ended, cancelled]
+    IsoWeekday:
+      type: string
+      description: School-local ISO weekday; Monday is the first working-week day name
+      enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    VersionRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+    SessionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name, startsOn, endsOn]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 40 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    SessionUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+        code: { type: string, minLength: 1, maxLength: 40 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    SessionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, startsOn, endsOn, status, version]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        status: { $ref: '#/components/schemas/SessionStatus' }
+        version: { type: integer }
+    SessionDetail:
+      type: object
+      additionalProperties: false
+      required:
+        [id, code, name, startsOn, endsOn, status, version, offeringCount, activeOfferingCount,
+         calendarRevisionCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        status: { $ref: '#/components/schemas/SessionStatus' }
+        version: { type: integer }
+        offeringCount: { type: integer, minimum: 0 }
+        activeOfferingCount: { type: integer, minimum: 0 }
+        calendarRevisionCount: { type: integer, minimum: 0 }
+        currentRevisionId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        activatedAt: { type: [string, 'null'], format: date-time }
+        closedAt: { type: [string, 'null'], format: date-time }
+        archivedAt: { type: [string, 'null'], format: date-time }
+    SessionPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SessionSummary' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    ClassCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 40 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+    ClassUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+        code: { type: string, minLength: 1, maxLength: 40 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+    ClassSummary:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, status]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/ClassStatus' }
+    ClassDetail:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, status, version, codeLocked, offeringCount, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/ClassStatus' }
+        version: { type: integer }
+        codeLocked: { type: boolean, description: True after the first offering references the class }
+        offeringCount: { type: integer, minimum: 0 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        inactivatedAt: { type: [string, 'null'], format: date-time }
+        archivedAt: { type: [string, 'null'], format: date-time }
+    ClassPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ClassSummary' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    OfferingCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [classId]
+      properties:
+        classId: { type: string, format: uuid }
+    Offering:
+      type: object
+      additionalProperties: false
+      required: [id, sessionId, class, available, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        sessionId: { type: string, format: uuid }
+        class: { $ref: '#/components/schemas/ClassSummary' }
+        available: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        removedAt: { type: [string, 'null'], format: date-time }
+    CreateRevisionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        basedOnRevisionId:
+          type: [string, 'null']
+          format: uuid
+          description: Optional Published revision to copy; omitted means the current Published revision
+    CalendarView:
+      type: object
+      additionalProperties: false
+      required: [sessionId, sessionStatus, sessionStartsOn, sessionEndsOn, calendar, revisions]
+      properties:
+        sessionId: { type: string, format: uuid }
+        sessionStatus: { $ref: '#/components/schemas/SessionStatus' }
+        sessionStartsOn: { type: string, format: date }
+        sessionEndsOn: { type: string, format: date }
+        calendar:
+          type: object
+          additionalProperties: false
+          required: [id, closedAt]
+          properties:
+            id: { type: string, format: uuid }
+            closedAt: { type: [string, 'null'], format: date-time }
+        currentPublishedRevision:
+          oneOf:
+            - $ref: '#/components/schemas/CalendarRevisionSummary'
+            - type: 'null'
+        draftRevision:
+          oneOf:
+            - $ref: '#/components/schemas/CalendarRevisionSummary'
+            - type: 'null'
+        revisions:
+          type: array
+          items: { $ref: '#/components/schemas/CalendarRevisionSummary' }
+    CalendarRevisionSummary:
+      type: object
+      additionalProperties: false
+      required:
+        [id, sessionId, versionNo, version, status, weekdayCount, holidayCount, createdAt,
+         publishedAt, supersededAt]
+      properties:
+        id: { type: string, format: uuid }
+        sessionId: { type: string, format: uuid }
+        versionNo: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/CalendarRevisionStatus' }
+        basedOnRevisionId: { type: [string, 'null'], format: uuid }
+        weekdayCount: { type: integer, minimum: 0 }
+        holidayCount: { type: integer, minimum: 0 }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        supersededAt: { type: [string, 'null'], format: date-time }
+    CalendarRevisionDetail:
+      type: object
+      additionalProperties: false
+      required:
+        [id, sessionId, sessionStartsOn, sessionEndsOn, versionNo, version, status, weekdays,
+         holidays, workingDateCount, nonWorkingDateCount, createdAt, publishedAt, supersededAt]
+      properties:
+        id: { type: string, format: uuid }
+        sessionId: { type: string, format: uuid }
+        sessionStartsOn: { type: string, format: date }
+        sessionEndsOn: { type: string, format: date }
+        versionNo: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/CalendarRevisionStatus' }
+        basedOnRevisionId: { type: [string, 'null'], format: uuid }
+        weekdays:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/IsoWeekday' }
+        holidays:
+          type: array
+          items: { $ref: '#/components/schemas/Holiday' }
+        workingDateCount:
+          type: integer
+          minimum: 0
+          description: Derived working dates across the whole session for this revision
+        nonWorkingDateCount:
+          type: integer
+          minimum: 0
+          description: Session dates that are not working dates for this revision
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        supersededAt: { type: [string, 'null'], format: date-time }
+    WorkingWeekdaysRequest:
+      type: object
+      additionalProperties: false
+      required: [version, weekdays]
+      properties:
+        version: { type: integer, minimum: 1 }
+        weekdays:
+          type: array
+          minItems: 0
+          maxItems: 7
+          uniqueItems: true
+          description: |
+            Replaces the Draft revision's weekday set. An empty set is accepted for a Draft; the
+            revision cannot be published, and cannot activate its session, until at least one
+            weekday is selected (`409 missing_working_weekday`).
+          items: { $ref: '#/components/schemas/IsoWeekday' }
+    HolidayCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, startsOn, endsOn]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    HolidayUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    Holiday:
+      type: object
+      additionalProperties: false
+      required: [id, name, startsOn, endsOn]
+      properties:
+        id: { type: string, format: uuid }
+        name:
+          type: string
+          description: Displayed holiday name; it is also the reason shown for the non-working dates
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    CalendarPreview:
+      type: object
+      additionalProperties: false
+      required:
+        [sessionId, revisionId, revisionStatus, startsOn, endsOn, from, to, weekdays, workingDates,
+         workingDateCount, nonWorkingDateCount, holidays]
+      properties:
+        sessionId: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        revisionStatus: { $ref: '#/components/schemas/CalendarRevisionStatus' }
+        startsOn: { type: string, format: date, description: Session inclusive start }
+        endsOn: { type: string, format: date, description: Session inclusive end }
+        from: { type: string, format: date, description: Requested range start within the session }
+        to: { type: string, format: date, description: Requested range end within the session }
+        weekdays:
+          type: array
+          items: { $ref: '#/components/schemas/IsoWeekday' }
+        workingDates:
+          type: array
+          items: { type: string, format: date }
+        workingDateCount: { type: integer, minimum: 0 }
+        nonWorkingDateCount: { type: integer, minimum: 0 }
+        holidays:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, startsOn, endsOn, affectsWorkingCount]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              startsOn: { type: string, format: date }
+              endsOn: { type: string, format: date }
+              affectsWorkingCount: { type: boolean }
+    WorkingDates:
+      type: object
+      additionalProperties: false
+      required:
+        [sessionId, revisionId, revisionVersionNo, startsOn, endsOn, from, to, weekdays,
+         workingDates, holidays]
+      properties:
+        sessionId: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        revisionVersionNo: { type: integer, minimum: 1 }
+        startsOn: { type: string, format: date, description: Session inclusive start }
+        endsOn: { type: string, format: date, description: Session inclusive end }
+        from: { type: string, format: date, description: Requested range start within the session }
+        to: { type: string, format: date, description: Requested range end within the session }
+        weekdays:
+          type: array
+          items: { $ref: '#/components/schemas/IsoWeekday' }
+        workingDates:
+          type: array
+          items: { type: string, format: date }
+        holidays:
+          type: array
+          items: { $ref: '#/components/schemas/Holiday' }
+    AssignmentCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [teacherId, offeringId, startsOn, endsOn]
+      properties:
+        teacherId: { type: string, format: uuid }
+        offeringId: { type: string, format: uuid }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+    EndAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [effectiveEndDate, reason]
+      properties:
+        effectiveEndDate: { type: string, format: date }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CancelAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AssignmentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        [id, teacher, session, class, offeringId, effectiveFrom, effectiveTo, lifecycle, isCurrent,
+         createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        teacher:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { type: string, format: uuid }
+            displayName: { type: [string, 'null'] }
+        session:
+          type: object
+          additionalProperties: false
+          required: [id, code, name, status]
+          properties:
+            id: { type: string, format: uuid }
+            code: { type: string }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/SessionStatus' }
+        class:
+          type: object
+          additionalProperties: false
+          required: [id, code, name]
+          properties:
+            id: { type: string, format: uuid }
+            code: { type: string }
+            name: { type: string }
+        offeringId: { type: string, format: uuid }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date }
+        endedOn: { type: [string, 'null'], format: date }
+        lifecycle: { $ref: '#/components/schemas/AssignmentLifecycle' }
+        isCurrent: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        cancelledAt: { type: [string, 'null'], format: date-time }
+    AssignmentDetail:
+      type: object
+      additionalProperties: false
+      required:
+        [id, teacher, session, class, offeringId, effectiveFrom, effectiveTo, endedOn, lifecycle,
+         isCurrent, createdAt, cancelledAt, createdByUserId]
+      properties:
+        id: { type: string, format: uuid }
+        teacher:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { type: string, format: uuid }
+            displayName: { type: [string, 'null'] }
+        session:
+          type: object
+          additionalProperties: false
+          required: [id, code, name, status]
+          properties:
+            id: { type: string, format: uuid }
+            code: { type: string }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/SessionStatus' }
+        class:
+          type: object
+          additionalProperties: false
+          required: [id, code, name]
+          properties:
+            id: { type: string, format: uuid }
+            code: { type: string }
+            name: { type: string }
+        offeringId: { type: string, format: uuid }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date }
+        endedOn: { type: [string, 'null'], format: date }
+        lifecycle: { $ref: '#/components/schemas/AssignmentLifecycle' }
+        isCurrent: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        cancelledAt: { type: [string, 'null'], format: date-time }
+        endReasonCode:
+          type: [string, 'null']
+          enum: [early_end, teacher_ineligible, null]
+        endReason: { type: [string, 'null'] }
+        cancelReasonCode:
+          type: [string, 'null']
+          enum: [user_cancelled, teacher_ineligible, null]
+        cancelReason: { type: [string, 'null'] }
+        createdByUserId: { type: string, format: uuid }
+    AssignmentPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total, localDate]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AssignmentSummary' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+        localDate:
+          type: string
+          format: date
+          description: School-local date used to derive lifecycle and current/future status
+    Conflict:
+      type: object
+      additionalProperties: false
+      required: [recordType, id, message]
+      properties:
+        recordType:
+          type: string
+          enum: [session, class, offering, calendar_revision, holiday, assignment]
+        id: { type: string, format: uuid }
+        code: { type: [string, 'null'] }
+        name: { type: [string, 'null'] }
+        message: { type: string }
+        startsOn: { type: [string, 'null'], format: date }
+        endsOn: { type: [string, 'null'], format: date }
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlationId]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        code: { type: string, description: Safe failure code from the data model }
+        detail: { type: string }
+        correlationId: { type: string, format: uuid }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/Conflict' }
