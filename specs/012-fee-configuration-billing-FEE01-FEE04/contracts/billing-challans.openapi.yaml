@@ -1,0 +1,221 @@
+openapi: 3.0.3
+info:
+  title: Billing and Challans API
+  version: 1.0.0
+  description: FEE-04 billing run and challan contracts. No collection/payment endpoints.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /billing-runs:
+    post:
+      summary: Generate billing run and challans for one frequency + one period
+      operationId: createBillingRun
+      x-permissions: [fee.billing.generate]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBillingRunRequest' }
+      responses:
+        '201': { description: Billing run result, content: { application/json: { schema: { $ref: '#/components/schemas/BillingRunResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      summary: List billing runs
+      operationId: listBillingRuns
+      x-permissions: [fee.billing.view]
+      parameters:
+        - in: query
+          name: academicSessionId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: frequency
+          schema: { type: string, enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME] }
+        - in: query
+          name: billingPeriodKey
+          schema: { type: string }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/BillingRun' } } } } } } }
+  /challans:
+    get:
+      summary: List challans
+      operationId: listChallans
+      x-permissions: [fee.challans.view]
+      parameters:
+        - in: query
+          name: academicSessionId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: classId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: studentId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string, enum: [ISSUED, VOID] }
+        - in: query
+          name: billingPeriodKey
+          schema: { type: string }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Challan' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /challans/{challanId}:
+    get:
+      summary: Get challan (print/view)
+      operationId: getChallan
+      x-permissions: [fee.challans.view]
+      parameters:
+        - in: path
+          name: challanId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Challan' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /challans/{challanId}/void-reissue:
+    post:
+      summary: Void issued challan and issue replacement (atomic correction)
+      operationId: voidAndReissueChallan
+      x-permissions: [fee.challan.void_reissue]
+      parameters:
+        - in: path
+          name: challanId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoidReissueRequest' }
+      responses:
+        '201': { description: Replacement issued, content: { application/json: { schema: { $ref: '#/components/schemas/VoidReissueResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  responses:
+    BadRequest: { description: Validation error }
+    Unauthorized: { description: Authentication required }
+    Forbidden: { description: Permission denied }
+    NotFound: { description: Not found }
+    Conflict: { description: Duplicate/invalid state }
+  schemas:
+    CreateBillingRunRequest:
+      type: object
+      required: [academicSessionId, frequency, billingPeriodKey, billingPeriodStart, billingPeriodEnd, dueDate, scopeType, scopeIds]
+      properties:
+        academicSessionId: { type: string, format: uuid }
+        frequency: { type: string, enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME] }
+        billingPeriodKey: { type: string }
+        billingPeriodStart: { type: string, format: date }
+        billingPeriodEnd: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        scopeType: { type: string, enum: [CLASS, STUDENT] }
+        scopeIds:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        feeTypeIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: Optional filter; selected fee types must match run frequency.
+      additionalProperties: false
+    BillingRunResult:
+      type: object
+      required: [billingRun, generatedChallanIds, skipped]
+      properties:
+        billingRun: { $ref: '#/components/schemas/BillingRun' }
+        generatedChallanIds:
+          type: array
+          items: { type: string, format: uuid }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [studentId, reason]
+            properties:
+              studentId: { type: string, format: uuid }
+              reason: { type: string, enum: [DUPLICATE_ACTIVE_CHALLAN, NO_ACTIVE_FEE_RECORD, NO_ELIGIBLE_FEES, ONE_TIME_ALREADY_BILLED] }
+    BillingRun:
+      type: object
+      required: [id, academicSessionId, frequency, billingPeriodKey, dueDate, status, totalGenerated, totalSkippedDuplicates]
+      properties:
+        id: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        frequency: { type: string, enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME] }
+        billingPeriodKey: { type: string }
+        billingPeriodStart: { type: string, format: date }
+        billingPeriodEnd: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        status: { type: string, enum: [PENDING, COMPLETED, COMPLETED_WITH_SKIPS, FAILED] }
+        totalCandidates: { type: integer }
+        totalGenerated: { type: integer }
+        totalSkippedDuplicates: { type: integer }
+    Challan:
+      type: object
+      required: [id, challanNumber, studentId, studentName, className, academicSessionLabel, billingPeriodKey, issueDate, dueDate, lineItems, totalAmount, status]
+      properties:
+        id: { type: string, format: uuid }
+        challanNumber: { type: string, example: CHL-2026-000123 }
+        studentId: { type: string, format: uuid }
+        studentName: { type: string }
+        studentIdentifier: { type: string }
+        className: { type: string }
+        academicSessionLabel: { type: string }
+        billingPeriodKey: { type: string }
+        billingPeriodStart: { type: string, format: date }
+        billingPeriodEnd: { type: string, format: date }
+        issueDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        lineItems:
+          type: array
+          items: { $ref: '#/components/schemas/ChallanLine' }
+        totalAmount: { type: string, pattern: '^\d+\.\d{2}$' }
+        status: { type: string, enum: [ISSUED, VOID] }
+        voidReason: { type: string, nullable: true }
+        originalChallanId: { type: string, format: uuid, nullable: true }
+        replacementChallanId: { type: string, format: uuid, nullable: true }
+        schoolName: { type: string }
+        schoolAddress: { type: string, nullable: true }
+    ChallanLine:
+      type: object
+      required: [feeTypeName, frequency, amount]
+      properties:
+        feeTypeName: { type: string }
+        frequency: { type: string, enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME] }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+    VoidReissueRequest:
+      type: object
+      required: [reason, dueDate]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        dueDate: { type: string, format: date }
+        correctedLineItems:
+          type: array
+          minItems: 1
+          description: Optional corrected lines; if omitted, service reuses original line items and recalculates total. Fee type IDs must be a non-empty subset of the original challan line fee types; amounts must be >= 0.00. Student/session/billing period/frequency cannot be changed. Server recalculates total.
+          items:
+            type: object
+            required: [feeTypeId, amount]
+            additionalProperties: false
+            properties:
+              feeTypeId: { type: string, format: uuid }
+              amount: { type: string, pattern: '^\d+\.\d{2}$' }
+      additionalProperties: false
+    VoidReissueResult:
+      type: object
+      required: [voidedChallan, replacementChallan]
+      properties:
+        voidedChallan: { $ref: '#/components/schemas/Challan' }
+        replacementChallan: { $ref: '#/components/schemas/Challan' }

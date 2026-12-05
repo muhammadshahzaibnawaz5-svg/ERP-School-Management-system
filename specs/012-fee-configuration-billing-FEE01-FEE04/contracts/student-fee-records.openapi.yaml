@@ -1,0 +1,121 @@
+openapi: 3.0.3
+info:
+  title: Student Fee Records API
+  version: 1.0.0
+  description: FEE-03 student fee record contracts. Issued records are immutable.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /student-fee-records:
+    get:
+      summary: List student fee records
+      operationId: listStudentFeeRecords
+      x-permissions: [fee.records.view]
+      parameters:
+        - in: query
+          name: academicSessionId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: classId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: studentId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string, enum: [ACTIVE, WITHDRAWN, SUPERSEDED] }
+      responses:
+        '200':
+          description: Records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/StudentFeeRecord' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /student-fee-records/generate:
+    post:
+      summary: Generate fee record for enrollment (system/admin triggered)
+      operationId: generateStudentFeeRecord
+      x-permissions: [fee.records.generate]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GenerateStudentFeeRecordRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/StudentFeeRecord' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /student-fee-records/{recordId}:
+    get:
+      summary: Get student fee record
+      operationId: getStudentFeeRecord
+      x-permissions: [fee.records.view]
+      parameters:
+        - in: path
+          name: recordId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/StudentFeeRecord' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  responses:
+    BadRequest: { description: Validation error }
+    Unauthorized: { description: Authentication required }
+    Forbidden: { description: Permission denied }
+    NotFound: { description: Not found }
+    Conflict: { description: Conflict/duplicate/immutable violation }
+  schemas:
+    StudentFeeRecord:
+      type: object
+      required: [id, studentId, academicSessionId, classId, status, lines, generatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE, WITHDRAWN, SUPERSEDED] }
+        generationReason: { type: string, enum: [ENROLLMENT, TRANSFER, MANUAL_CORRECTION] }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        supersedesRecordId: { type: string, format: uuid, nullable: true }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/StudentFeeRecordLine' }
+        generatedAt: { type: string, format: date-time }
+    StudentFeeRecordLine:
+      type: object
+      required: [feeTypeId, feeTypeName, frequency, amount, billingSchedule]
+      properties:
+        feeTypeId: { type: string, format: uuid }
+        feeTypeName: { type: string }
+        frequency: { type: string, enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME] }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        billingSchedule: { type: string }
+        prorationApplied: { type: boolean }
+    GenerateStudentFeeRecordRequest:
+      type: object
+      required: [studentId, academicSessionId, classId, effectiveFrom, generationReason]
+      properties:
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        effectiveFrom: { type: string, format: date }
+        generationReason: { type: string, enum: [ENROLLMENT, TRANSFER, MANUAL_CORRECTION] }
+        supersedesRecordId: { type: string, format: uuid, nullable: true }
+      additionalProperties: false

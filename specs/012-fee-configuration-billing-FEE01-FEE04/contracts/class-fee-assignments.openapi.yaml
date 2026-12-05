@@ -1,0 +1,111 @@
+openapi: 3.0.3
+info:
+  title: Class Fee Assignments API
+  version: 1.0.0
+  description: FEE-02 class fee assignment contracts.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /class-fee-assignments:
+    get:
+      summary: List class fee assignments
+      operationId: listClassFeeAssignments
+      x-permissions: [fee.assignments.view]
+      parameters:
+        - in: query
+          name: academicSessionId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: classId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: feeTypeId
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ClassFeeAssignment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Assign fee type to class (no duplicate per session/class/fee type)
+      operationId: createClassFeeAssignment
+      x-permissions: [fee.assignments.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassFeeAssignmentCreateRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ClassFeeAssignment' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /class-fee-assignments/{assignmentId}:
+    patch:
+      summary: Update class-specific amount/status (subject to immutability rules)
+      operationId: updateClassFeeAssignment
+      x-permissions: [fee.assignments.manage]
+      parameters:
+        - in: path
+          name: assignmentId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassFeeAssignmentUpdateRequest' }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/ClassFeeAssignment' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  responses:
+    BadRequest: { description: Validation error }
+    Unauthorized: { description: Authentication required }
+    Forbidden: { description: Permission denied }
+    Conflict: { description: Duplicate/conflict }
+  schemas:
+    ClassFeeAssignment:
+      type: object
+      required: [id, academicSessionId, classId, feeTypeId, amount, status]
+      properties:
+        id: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        feeTypeId: { type: string, format: uuid }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        assignedAt: { type: string, format: date-time }
+    ClassFeeAssignmentCreateRequest:
+      type: object
+      required: [academicSessionId, classId, feeTypeId, amount]
+      properties:
+        academicSessionId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        feeTypeId: { type: string, format: uuid }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+      additionalProperties: false
+    ClassFeeAssignmentUpdateRequest:
+      type: object
+      properties:
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+      additionalProperties: false

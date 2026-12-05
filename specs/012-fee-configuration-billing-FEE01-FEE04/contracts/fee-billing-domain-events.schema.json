@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/fee-billing-domain-events.schema.json",
+  "title": "Fee Billing Domain Events",
+  "description": "Domain events consumed/emitted by Fee Configuration and Billing (FEE-01..FEE-04).",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/StudentEnrolled" },
+    { "$ref": "#/$defs/StudentClassTransferred" },
+    { "$ref": "#/$defs/StudentWithdrawn" },
+    { "$ref": "#/$defs/FeeRecordGenerated" },
+    { "$ref": "#/$defs/ChallanIssued" },
+    { "$ref": "#/$defs/ChallanVoided" },
+    { "$ref": "#/$defs/ChallanReissued" }
+  ],
+  "$defs": {
+    "BaseEvent": {
+      "type": "object",
+      "required": ["eventId", "eventType", "occurredAt", "actorUserId", "correlationId"],
+      "properties": {
+        "eventId": { "type": "string", "format": "uuid" },
+        "eventType": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "actorUserId": { "type": ["string", "null"], "format": "uuid" },
+        "correlationId": { "type": "string" }
+      }
+    },
+    "StudentEnrolled": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "required": ["eventType", "payload"],
+          "properties": {
+            "eventType": { "const": "student.enrolled" },
+            "payload": {
+              "type": "object",
+              "required": ["studentId", "academicSessionId", "classId", "effectiveFrom"],
+              "properties": {
+                "studentId": { "type": "string", "format": "uuid" },
+                "academicSessionId": { "type": "string", "format": "uuid" },
+                "classId": { "type": "string", "format": "uuid" },
+                "effectiveFrom": { "type": "string", "format": "date" }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "StudentClassTransferred": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "student.class_transferred" },
+            "payload": {
+              "type": "object",
+              "required": ["studentId", "academicSessionId", "fromClassId", "toClassId", "effectiveFrom"],
+              "properties": {
+                "studentId": { "type": "string", "format": "uuid" },
+                "academicSessionId": { "type": "string", "format": "uuid" },
+                "fromClassId": { "type": "string", "format": "uuid" },
+                "toClassId": { "type": "string", "format": "uuid" },
+                "effectiveFrom": { "type": "string", "format": "date" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    },
+    "StudentWithdrawn": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "student.withdrawn" },
+            "payload": {
+              "type": "object",
+              "required": ["studentId", "academicSessionId", "effectiveDate"],
+              "properties": {
+                "studentId": { "type": "string", "format": "uuid" },
+                "academicSessionId": { "type": "string", "format": "uuid" },
+                "effectiveDate": { "type": "string", "format": "date" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    },
+    "FeeRecordGenerated": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "fee.record_generated" },
+            "payload": {
+              "type": "object",
+              "required": ["studentFeeRecordId", "studentId", "academicSessionId", "classId", "generationReason"],
+              "properties": {
+                "studentFeeRecordId": { "type": "string", "format": "uuid" },
+                "studentId": { "type": "string", "format": "uuid" },
+                "academicSessionId": { "type": "string", "format": "uuid" },
+                "classId": { "type": "string", "format": "uuid" },
+                "generationReason": { "type": "string", "enum": ["ENROLLMENT", "TRANSFER", "MANUAL_CORRECTION"] }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    },
+    "ChallanIssued": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "fee.challan_issued" },
+            "payload": {
+              "type": "object",
+              "required": ["challanId", "challanNumber", "studentId", "billingPeriodKey", "totalAmount"],
+              "properties": {
+                "challanId": { "type": "string", "format": "uuid" },
+                "challanNumber": { "type": "string" },
+                "studentId": { "type": "string", "format": "uuid" },
+                "billingPeriodKey": { "type": "string" },
+                "totalAmount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    },
+    "ChallanVoided": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "fee.challan_voided" },
+            "payload": {
+              "type": "object",
+              "required": ["challanId", "challanNumber", "reason", "replacementChallanId"],
+              "properties": {
+                "challanId": { "type": "string", "format": "uuid" },
+                "challanNumber": { "type": "string" },
+                "reason": { "type": "string" },
+                "replacementChallanId": { "type": "string", "format": "uuid" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    },
+    "ChallanReissued": {
+      "allOf": [
+        { "$ref": "#/$defs/BaseEvent" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": { "const": "fee.challan_reissued" },
+            "payload": {
+              "type": "object",
+              "required": ["originalChallanId", "replacementChallanId", "replacementChallanNumber", "reason"],
+              "properties": {
+                "originalChallanId": { "type": "string", "format": "uuid" },
+                "replacementChallanId": { "type": "string", "format": "uuid" },
+                "replacementChallanNumber": { "type": "string" },
+                "reason": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["eventType", "payload"]
+        }
+      ]
+    }
+  }
+}

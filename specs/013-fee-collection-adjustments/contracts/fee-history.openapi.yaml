@@ -1,0 +1,228 @@
+openapi: 3.0.3
+info:
+  title: Fee History and Statements API
+  version: 1.0.0
+  license: { name: Proprietary, url: 'https://lms.local/license' }
+  description: >
+    FEE-07 full staff history, the restricted parent-friendly statement, and
+    permission-gated audit evidence. The parent projection is a separate
+    server-side DTO and never exposes internal notes, approver identities,
+    rejected/cancelled requests, or audit-only detail.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /students/{studentId}/fee-history:
+    get:
+      summary: Full fee history for staff
+      operationId: getStaffFeeHistory
+      x-permissions: [fee.history.view]
+      parameters:
+        - { in: path, name: studentId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: academicSessionId, schema: { type: string, format: uuid } }
+        - { in: query, name: from, schema: { type: string, format: date-time } }
+        - { in: query, name: to, schema: { type: string, format: date-time } }
+        - { in: query, name: eventType, schema: { $ref: '#/components/schemas/HistoryEventType' } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Staff history, including internal notes and approval context
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/fee-statement:
+    get:
+      summary: Parent-friendly statement for the authenticated student or verified guardian
+      operationId: getMyFeeStatement
+      x-permissions: [fee.history.view_own]
+      parameters:
+        - { in: query, name: academicSessionId, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Restricted statement with no internal notes or approver identities
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParentFeeStatement' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /fee-collection/audit-events:
+    get:
+      summary: Read-only collection audit evidence for authorized auditors and approvers
+      operationId: listFeeCollectionAuditEvents
+      x-permissions: [fee.audit.view]
+      description: Successful reads append an AUDIT_VIEWED audit event.
+      parameters:
+        - { in: query, name: studentId, schema: { type: string, format: uuid } }
+        - { in: query, name: academicSessionId, schema: { type: string, format: uuid } }
+        - { in: query, name: actorUserId, schema: { type: string, format: uuid } }
+        - { in: query, name: action, schema: { type: string, maxLength: 80 } }
+        - { in: query, name: from, schema: { type: string, format: date-time } }
+        - { in: query, name: to, schema: { type: string, format: date-time } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Audit evidence page; write actions are not exposed here
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeAuditEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    BadRequest:
+      description: Invalid filter
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Authentication required
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Permission, scope, or guardian-link denial
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Student or session not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,12}\.\d{2}$'
+    NullableMoney:
+      type: string
+      nullable: true
+      pattern: '^\d{1,12}\.\d{2}$'
+    HistoryEventType:
+      type: string
+      enum: [CHARGE, ADJUSTMENT_REQUESTED, ADJUSTMENT_APPROVED, ADJUSTMENT_REJECTED, ADJUSTMENT_REVERSED, PAYMENT_POSTED, PAYMENT_REVERSED, RECEIPT_ISSUED, RECEIPT_VOIDED, CORRECTION]
+    FeeHistoryEvent:
+      type: object
+      required: [id, studentId, academicSessionId, eventType, occurredAt, outcome, visibility]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        eventType: { $ref: '#/components/schemas/HistoryEventType' }
+        sourceType: { type: string, maxLength: 50 }
+        sourceId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/NullableMoney' }
+        direction: { type: string, enum: [DEBIT, CREDIT, NEUTRAL], nullable: true }
+        beforeBalance: { $ref: '#/components/schemas/NullableMoney' }
+        afterBalance: { $ref: '#/components/schemas/NullableMoney' }
+        actorUserId: { type: string, format: uuid, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        reason: { type: string, maxLength: 500, nullable: true }
+        decisionNote: { type: string, maxLength: 500, nullable: true }
+        outcome: { type: string, maxLength: 50 }
+        visibility: { type: string, enum: [STAFF_ONLY, PARENT_VISIBLE] }
+        linkedOriginalId: { type: string, format: uuid, nullable: true }
+        linkedReplacementId: { type: string, format: uuid, nullable: true }
+        correlationId: { type: string, maxLength: 100, nullable: true }
+        approverUserId: { type: string, format: uuid, nullable: true, description: Staff-only field }
+        internalNote: { type: string, maxLength: 1000, nullable: true, description: Staff-only field }
+      description: Staff events may include internal notes and approver identities. Parent endpoints use ParentFeeStatement instead.
+    FeeHistoryPage:
+      type: object
+      required: [items, page, pageSize, totalCount, openingBalance, closingBalance, currency]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeeHistoryEvent' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 200 }
+        totalCount: { type: integer, minimum: 0 }
+        openingBalance: { $ref: '#/components/schemas/Money' }
+        closingBalance: { $ref: '#/components/schemas/Money' }
+        currency: { type: string, enum: [PKR] }
+    ParentStatementLine:
+      type: object
+      required: [date, description, runningBalance, status]
+      additionalProperties: false
+      properties:
+        date: { type: string, format: date }
+        description: { type: string, maxLength: 200 }
+        chargeAmount: { $ref: '#/components/schemas/NullableMoney' }
+        adjustmentAmount: { $ref: '#/components/schemas/NullableMoney' }
+        paymentAmount: { $ref: '#/components/schemas/NullableMoney' }
+        reversalAmount: { $ref: '#/components/schemas/NullableMoney' }
+        runningBalance: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [PAID, PARTIAL, UNPAID, ADJUSTED, REVERSED, VOID] }
+        receiptNumber: { type: string, maxLength: 30, nullable: true }
+    ParentFeeStatement:
+      type: object
+      required: [studentId, studentName, academicSessionId, sessionLabel, currency, openingBalance, closingBalance, lines, receipts, generatedAt]
+      additionalProperties: false
+      properties:
+        studentId: { type: string, format: uuid }
+        studentName: { type: string, maxLength: 200 }
+        academicSessionId: { type: string, format: uuid }
+        sessionLabel: { type: string, maxLength: 50 }
+        currency: { type: string, enum: [PKR] }
+        openingBalance: { $ref: '#/components/schemas/Money' }
+        closingBalance: { $ref: '#/components/schemas/Money' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ParentStatementLine' }
+        receipts:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [receiptNumber, issuedAt, amount, status]
+            properties:
+              receiptNumber: { type: string, maxLength: 30 }
+              issuedAt: { type: string, format: date-time }
+              amount: { $ref: '#/components/schemas/Money' }
+              status: { type: string, enum: [ISSUED, VOID] }
+        generatedAt: { type: string, format: date-time }
+      description: Restricted projection. No internal notes, approver identities, rejected/cancelled requests, or audit-only fields.
+    FeeAuditEvent:
+      type: object
+      required: [id, action, affectedEntityType, affectedEntityId, outcome, occurredAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        actorUserId: { type: string, format: uuid, nullable: true }
+        actorRoleContext: { type: string, maxLength: 100, nullable: true }
+        action: { type: string, maxLength: 80 }
+        affectedEntityType: { type: string, maxLength: 50 }
+        affectedEntityId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid, nullable: true }
+        amount: { $ref: '#/components/schemas/NullableMoney' }
+        beforeBalance: { $ref: '#/components/schemas/NullableMoney' }
+        afterBalance: { $ref: '#/components/schemas/NullableMoney' }
+        reason: { type: string, maxLength: 500, nullable: true }
+        approvalReference: { type: string, format: uuid, nullable: true }
+        outcome: { type: string, maxLength: 50 }
+        correlationId: { type: string, maxLength: 100, nullable: true }
+        occurredAt: { type: string, format: date-time }
+    FeeAuditEventPage:
+      type: object
+      required: [items, page, pageSize, totalCount]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeeAuditEvent' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 200 }
+        totalCount: { type: integer, minimum: 0 }
+    Error:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code: { type: string, maxLength: 80 }
+        message: { type: string, maxLength: 500 }
+        correlationId: { type: string, maxLength: 100 }

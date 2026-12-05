@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Teacher Marks Entry Command Schema",
+  "type": "object",
+  "required": ["teacherId", "classOfferingId", "subject", "assessmentName", "score", "maxScore"],
+  "properties": {
+    "teacherId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Signed-in teacher identifier (must match authenticated session)"
+    },
+    "classOfferingId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Class offering ID assigned by Academics ACD-03; must be in teacher's assigned classes"
+    },
+    "subject": {
+      "type": "string",
+      "description": "Subject name (e.g., Mathematics, Physics)"
+    },
+    "assessmentName": {
+      "type": "string",
+      "description": "Assessment name (e.g., Midterm Exam, Term Test)"
+    },
+    "score": {
+      "type": "number",
+      "description": "Numeric score obtained by student; must be >= 0 and <= maxScore"
+    },
+    "maxScore": {
+      "type": "number",
+      "description": "Maximum possible score for this assessment; must be > 0"
+    },
+    "studentRecords": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["studentId", "score", "status"],
+        "properties": {
+          "studentId": { "type": "string", "format": "uuid" },
+          "score": { "type": "number", "description": "Score for this student; 0 <= score <= maxScore" },
+          "status": {
+            "type": "string",
+            "enum": ["present", "absent", "exempt"],
+            "description": "Student attendance/status flag; Absent counts as 0, Exempt excludes from aggregates with mandatory note"
+          },
+          "note": { "type": ["string", "null"], "description": "Optional note for Exempt status (mandatory when status = exempt)" }
+        }
+      },
+      "description": "Batch of student score records for this marks entry; workspace records submission only; approval/publishing owned by ACD-08"
+    },
+    "auditId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reference to audit_event for this submission (filled by adapter)"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Command schema for teacher marks entry (TCH-04). Routes to Academics (ACD-06, ACD-08, ACD-10) approval/publish workflow. Workspace never approves or publishes; only records submission and displays status."
+}

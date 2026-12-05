@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Teacher Leave Submit Command Schema",
+  "type": "object",
+  "required": ["teacherId", "startDate", "endDate", "leaveType", "reason"],
+  "properties": {
+    "teacherId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Signed-in teacher identifier (must match authenticated session)"
+    },
+    "startDate": {
+      "type": "string",
+      "format": "date",
+      "description": "Leave start date (inclusive); must be >= current school date"
+    },
+    "endDate": {
+      "type": "string",
+      "format": "date",
+      "description": "Leave end date (inclusive); must be >= startDate"
+    },
+    "leaveType": {
+      "type": "string",
+      "enum": ["sick", "personal", "vacation", "other"],
+      "description": "Leave type from STF-03 configuration"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Free-text reason; required when leaveType = other; max 500 chars"
+    },
+    "auditId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reference to audit_event for this submission (filled by adapter)"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Command schema for teacher leave submission (TCH-05). Routes to Staff & Salary (STF-03) accept/reject workflow. Workspace never approves or rejects; only records submission and displays status."
+}

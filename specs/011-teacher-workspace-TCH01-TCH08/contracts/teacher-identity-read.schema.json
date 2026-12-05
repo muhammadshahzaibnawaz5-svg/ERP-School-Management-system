@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Teacher Identity Read Schema",
+  "type": "object",
+  "required": ["teacherId", "userId", "contextId", "linkStatus"],
+  "properties": {
+    "teacherId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Immutable teacher identifier from identity boundary"
+    },
+    "userId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Authenticated user identifier"
+    },
+    "contextId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Active academic session context"
+    },
+    "linkStatus": {
+      "type": "string",
+      "enum": ["linked", "not_linked", "ambiguous"],
+      "description": "Cardinality of teacher account linkage"
+    },
+    "role": {
+      "type": "string",
+      "description": "Teacher role from ROL-01/ROL-03 catalog"
+    },
+    "assignedClassOfferingIds": {
+      "type": "array",
+      "items": { "type": "string", "format": "uuid" },
+      "description": "Class offerings assigned by Academics ACD-03 (read-only, workspace-derived)"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Contract for resolving teacher identity and class assignments. Read-only. No client-supplied identifiers trusted."
+}

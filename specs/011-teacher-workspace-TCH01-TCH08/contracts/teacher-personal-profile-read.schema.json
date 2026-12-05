@@ -1,0 +1,93 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Teacher Personal Profile Read Schema",
+  "type": "object",
+  "required": ["teacherId", "salaryDetails", "leaveBalance", "leaveHistory", "arrivalDepatureLogs"],
+  "properties": {
+    "teacherId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Signed-in teacher identifier (must match authenticated session)"
+    },
+    "salaryDetails": {
+      "type": "object",
+      "required": ["base", "gross", "deductions", "net"],
+      "properties": {
+        "base": {
+          "type": "number",
+          "description": "Base salary PKR amount"
+        },
+        "gross": {
+          "type": "number",
+          "description": "Gross salary PKR amount"
+        },
+        "deductions": {
+          "type": "number",
+          "description": "Total deductions PKR amount"
+        },
+        "net": {
+          "type": "number",
+          "description": "Net salary PKR amount"
+        }
+      },
+      "description": "Salary details strictly for signed-in teacher only; no peer data included"
+    },
+    "leaveBalance": {
+      "type": "object",
+      "required": ["accrued", "used", "remaining"],
+      "properties": {
+        "accrued": { "type": "number", "description": "Accrued leave days" },
+        "used": { "type": "number", "description": "Used leave days" },
+        "remaining": { "type": "number", "description": "Remaining leave days" }
+      },
+      "description": "Leave balance for signed-in teacher only"
+    },
+    "leaveHistory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["leaveId", "startDate", "endDate", "leaveType", "status"],
+        "properties": {
+          "leaveId": { "type": "string", "format": "uuid" },
+          "startDate": { "type": "string", "format": "date" },
+          "endDate": { "type": "string", "format": "date" },
+          "leaveType": {
+            "type": "string",
+            "enum": ["sick", "personal", "vacation", "other"],
+            "description": "Leave type from STF-03 configuration"
+          },
+          "reason": { "type": "string", "description": "Leave reason (may be null when status = pending)" },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "accepted", "rejected"],
+            "description": "Current approval status (STF-03 owned)"
+          },
+          "approvedAt": { "type": ["string", "null"], "format": "date-time" },
+          "approvedBy": { "type": ["string", "null"], "description": "FK → staff member who approved (STF-03)" }
+        }
+      },
+      "description": "Leave history for signed-in teacher only; never exposes other teachers' records"
+    },
+    "arrivalDepatureLogs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["logId", "date", "arrivalTime", "departureTime", "status"],
+        "properties": {
+          "logId": { "type": "string", "format": "uuid" },
+          "date": { "type": "string", "format": "date" },
+          "arrivalTime": { "type": "string", "format": "time" },
+          "departureTime": { "type": ["string", "null"], "format": "time" },
+          "status": {
+            "type": "string",
+            "enum": ["present", "absent"],
+            "description": "Current-day attendance status only; past/future entries denied at API layer"
+          }
+        }
+      },
+      "description": "Own arrival/departure logs for signed-in teacher; restricted to current school day only (TCH-08 constraint)"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Contract for reading teacher's own personal profile. Salary isolated to teacher; arrival/departure restricted to current day."
+}

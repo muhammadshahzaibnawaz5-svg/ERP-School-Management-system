@@ -1,0 +1,47 @@
+{
+  "name": "publish-results-contract",
+  "version": "1.0",
+  "description": "Contract for the Publish Results action. Triggers notifications and makes report cards available in portal.",
+  "request": {
+    "batch_id": "UUID",
+    "admin_id": "UUID",
+    "force": "boolean"  // optional: force re-publish even if already published
+  },
+  "response": {
+    "batch_id": "UUID",
+    "status": "enum [published, already_published, failed]",  // always "published" on success
+    "published_at": "ISO-8601 datetime",
+    "notification_channels": "array [email, sms, whatsapp]",
+    "notified_guardians": "count (integer)",
+    "students_notified": "count (integer)",
+    "report_card_versions_generated": "count (integer)",
+    "errors": "array of strings (empty on success)"
+  },
+  "side_effects": [
+    {
+      "type": "notification",
+      "trigger": "on publish",
+      "description": "SMS/Email/WhatsApp notifications sent to all authorized guardians and students based on their configured channels",
+      "recipients": "all verified guardians linked to students in the batch + students themselves"
+    },
+    {
+      "type": "portal_alert",
+      "trigger": "on publish",
+      "description": "Notification alert displayed within student and guardian portals",
+      "action": "view report card"
+    },
+    {
+      "type": "audit_event",
+      "trigger": "on publish",
+      "description": "Append-only audit event recorded (actor: admin, action: publish, target: ResultBatch, batch_id)",
+      "fields": ["actor_id", "action", "target_resource", "target_id", "timestamp"]
+    }
+  ],
+  "acceptance_criteria": [
+    "Admin executes Publish Results action on a batch with status 'approved'",
+    "All report card versions for all students in the batch are generated",
+    "Notifications are dispatched through configured channels to all authorized guardians and students",
+    "Portal displays notification alert for viewed report cards",
+    "Audit event is appended to ResultAuditEvent table"
+  ]
+}

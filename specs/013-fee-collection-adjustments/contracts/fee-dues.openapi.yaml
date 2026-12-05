@@ -1,0 +1,170 @@
+openapi: 3.0.3
+info:
+  title: Student Fee Dues API
+  version: 1.0.0
+  license: { name: Proprietary, url: 'https://lms.local/license' }
+  description: >
+    FEE-05 staff dues and statement contracts. Dues are derived from issued,
+    non-void billing challan lines; no endpoint may edit a due amount.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /fee-dues:
+    get:
+      summary: List and filter student fee dues
+      operationId: listFeeDues
+      x-permissions: [fee.dues.view]
+      parameters:
+        - { in: query, name: studentId, schema: { type: string, format: uuid } }
+        - { in: query, name: classId, schema: { type: string, format: uuid } }
+        - { in: query, name: academicSessionId, schema: { type: string, format: uuid } }
+        - { in: query, name: dueDateFrom, schema: { type: string, format: date } }
+        - { in: query, name: dueDateTo, schema: { type: string, format: date } }
+        - { in: query, name: settlementStatus, schema: { $ref: '#/components/schemas/SettlementStatus' } }
+        - { in: query, name: overdue, schema: { type: boolean } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200':
+          description: Paginated dues
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeDuePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /fee-dues/{studentId}/statement:
+    get:
+      summary: Staff statement for one student
+      operationId: getStaffFeeStatement
+      x-permissions: [fee.dues.view]
+      parameters:
+        - { in: path, name: studentId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: academicSessionId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Derived statement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffFeeStatement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid filter or request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Permission or scope denied
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Student or session not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,12}\.\d{2}$'
+      example: '10000.00'
+    SettlementStatus:
+      type: string
+      enum: [UNPAID, PARTIALLY_SETTLED, SETTLED_BY_PAYMENT, SETTLED_BY_ADJUSTMENT, OVERDUE, VOIDED]
+    FeeDueItem:
+      type: object
+      required: [id, challanId, challanNumber, studentId, academicSessionId, classId, studentName, className, feeTypeId, feeTypeName, chargeDescription, originalAmount, adjustedAmount, paidAmount, outstandingAmount, dueDate, billingPeriodStart, billingPeriodEnd, settlementStatus, isOverdue, currency]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: Equals the billing challanLineId }
+        challanId: { type: string, format: uuid }
+        challanNumber: { type: string, maxLength: 30 }
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        classId: { type: string, format: uuid }
+        studentName: { type: string, maxLength: 200 }
+        className: { type: string, maxLength: 100 }
+        feeTypeId: { type: string, format: uuid }
+        feeTypeName: { type: string, maxLength: 120 }
+        chargeDescription: { type: string, maxLength: 200 }
+        originalAmount: { $ref: '#/components/schemas/Money' }
+        adjustedAmount: { $ref: '#/components/schemas/Money' }
+        paidAmount: { $ref: '#/components/schemas/Money' }
+        outstandingAmount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+        billingPeriodStart: { type: string, format: date }
+        billingPeriodEnd: { type: string, format: date }
+        settlementStatus: { $ref: '#/components/schemas/SettlementStatus' }
+        isOverdue: { type: boolean }
+        currency: { type: string, enum: [PKR] }
+    FeeDuePage:
+      type: object
+      required: [items, page, pageSize, totalCount, totals]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeeDueItem' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        totalCount: { type: integer, minimum: 0 }
+        totals:
+          type: object
+          required: [originalAmount, adjustedAmount, paidAmount, outstandingAmount, currency]
+          additionalProperties: false
+          properties:
+            originalAmount: { $ref: '#/components/schemas/Money' }
+            adjustedAmount: { $ref: '#/components/schemas/Money' }
+            paidAmount: { $ref: '#/components/schemas/Money' }
+            outstandingAmount: { $ref: '#/components/schemas/Money' }
+            currency: { type: string, enum: [PKR] }
+    StaffFeeStatement:
+      type: object
+      required: [studentId, studentName, academicSessionId, sessionLabel, currency, openingBalance, closingBalance, totals, items, generatedAt]
+      additionalProperties: false
+      properties:
+        studentId: { type: string, format: uuid }
+        studentName: { type: string, maxLength: 200 }
+        academicSessionId: { type: string, format: uuid }
+        sessionLabel: { type: string, maxLength: 50 }
+        currency: { type: string, enum: [PKR] }
+        openingBalance: { $ref: '#/components/schemas/Money' }
+        closingBalance: { $ref: '#/components/schemas/Money' }
+        totals:
+          type: object
+          required: [charges, adjustments, payments, reversals]
+          additionalProperties: false
+          properties:
+            charges: { $ref: '#/components/schemas/Money' }
+            adjustments: { $ref: '#/components/schemas/Money' }
+            payments: { $ref: '#/components/schemas/Money' }
+            reversals: { $ref: '#/components/schemas/Money' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeeDueItem' }
+        generatedAt: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code: { type: string, maxLength: 80 }
+        message: { type: string, maxLength: 500 }
+        correlationId: { type: string, maxLength: 100 }

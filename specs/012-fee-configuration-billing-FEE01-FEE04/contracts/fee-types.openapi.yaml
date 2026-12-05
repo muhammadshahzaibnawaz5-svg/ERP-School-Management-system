@@ -1,0 +1,175 @@
+openapi: 3.0.3
+info:
+  title: Fee Types API
+  version: 1.0.0
+  description: FEE-01 fee configuration contracts. No collection/discount/payment endpoints.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /fee-types:
+    get:
+      summary: List fee types
+      operationId: listFeeTypes
+      x-permissions: [fee.types.view]
+      parameters:
+        - in: query
+          name: academicSessionId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+        - in: query
+          name: search
+          schema: { type: string }
+      responses:
+        '200':
+          description: Fee types
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/FeeType' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create fee type
+      operationId: createFeeType
+      x-permissions: [fee.types.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeeTypeCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeType' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /fee-types/{feeTypeId}:
+    parameters:
+      - in: path
+        name: feeTypeId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Get fee type
+      operationId: getFeeType
+      x-permissions: [fee.types.view]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/FeeType' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      summary: Update fee type metadata/status
+      operationId: updateFeeType
+      x-permissions: [fee.types.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeeTypeUpdateRequest' }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/FeeType' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /fee-types/{feeTypeId}/amount-versions:
+    post:
+      summary: Add effective-dated amount version (FR-003)
+      operationId: addFeeTypeAmountVersion
+      x-permissions: [fee.types.manage]
+      parameters:
+        - in: path
+          name: feeTypeId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeeTypeAmountVersionCreateRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/FeeTypeAmountVersion' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    BadRequest: { description: Validation error }
+    Unauthorized: { description: Authentication required }
+    Forbidden: { description: Permission denied }
+    NotFound: { description: Not found }
+    Conflict: { description: Duplicate/conflict }
+  schemas:
+    FeeFrequency:
+      type: string
+      enum: [MONTHLY, QUARTERLY, ANNUALLY, ONE_TIME]
+    FeeTypeStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+    FeeType:
+      type: object
+      required: [id, academicSessionId, name, frequency, status, currentAmount, amountVersions]
+      properties:
+        id: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        frequency: { $ref: '#/components/schemas/FeeFrequency' }
+        status: { $ref: '#/components/schemas/FeeTypeStatus' }
+        currentAmount: { type: string, pattern: '^\d+\.\d{2}$' }
+        amountVersions:
+          type: array
+          items: { $ref: '#/components/schemas/FeeTypeAmountVersion' }
+    FeeTypeAmountVersion:
+      type: object
+      required: [id, amount, effectiveFrom]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        reason: { type: string, nullable: true }
+    FeeTypeCreateRequest:
+      type: object
+      required: [academicSessionId, name, frequency, amount, effectiveFrom]
+      properties:
+        academicSessionId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500 }
+        frequency: { $ref: '#/components/schemas/FeeFrequency' }
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        effectiveFrom: { type: string, format: date }
+    FeeTypeUpdateRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500, nullable: true }
+        status: { $ref: '#/components/schemas/FeeTypeStatus' }
+      additionalProperties: false
+    FeeTypeAmountVersionCreateRequest:
+      type: object
+      required: [amount, effectiveFrom]
+      properties:
+        amount: { type: string, pattern: '^\d+\.\d{2}$' }
+        effectiveFrom: { type: string, format: date }
+        reason: { type: string, maxLength: 300 }
+      additionalProperties: false

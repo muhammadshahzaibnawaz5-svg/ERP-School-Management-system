@@ -1,0 +1,408 @@
+openapi: 3.0.3
+info:
+  title: Fee Payments and Receipts API
+  version: 1.0.0
+  license: { name: Proprietary, url: 'https://lms.local/license' }
+  description: >
+    FEE-08 payment posting, allocation, receipt, reprint, and payment-reversal
+    contracts. Receipts are proof of payment and never replace a bill or challan.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /payments:
+    post:
+      summary: Post a cash, bank-transfer, or cheque payment
+      operationId: createPayment
+      x-permissions: [fee.payment.record]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentRequest' }
+      responses:
+        '201':
+          description: Payment posted and receipt issued atomically
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentResult' }
+        '200':
+          description: Idempotent replay of an already-posted request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /payments/{paymentId}:
+    get:
+      summary: Read a posted payment and its allocations
+      operationId: getPayment
+      x-permissions: [fee.payment.view]
+      parameters:
+        - { in: path, name: paymentId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Payment detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /payments/{paymentId}/reversal-requests:
+    post:
+      summary: Request reversal of a posted payment
+      operationId: requestPaymentReversal
+      x-permissions: [fee.payment.reverse.request]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - { in: path, name: paymentId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateReversalRequest' }
+      responses:
+        '201':
+          description: Reversal request pending independent approval
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReversalRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /payment-reversal-requests/{reversalId}:
+    get:
+      summary: Read a payment reversal request
+      operationId: getPaymentReversalRequest
+      x-permissions: [fee.reversal.view]
+      parameters:
+        - { in: path, name: reversalId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Reversal request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReversalRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /payment-reversal-requests/{reversalId}/decision:
+    post:
+      summary: Approve or reject a payment reversal request
+      operationId: decidePaymentReversal
+      x-permissions: [fee.payment.reverse.approve]
+      parameters:
+        - { in: path, name: reversalId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReversalDecisionRequest' }
+      responses:
+        '200':
+          description: Decision recorded; approval completes the reversal and voids the receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReversalResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /receipts/{receiptId}:
+    get:
+      summary: Read an immutable receipt
+      operationId: getReceipt
+      x-permissions: [fee.receipt.view]
+      parameters:
+        - { in: path, name: receiptId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Receipt content
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /receipts/{receiptId}/reprints:
+    post:
+      summary: Reprint a receipt without creating a new receipt or changing a balance
+      operationId: reprintReceipt
+      x-permissions: [fee.receipt.reprint]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - { in: path, name: receiptId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Same receipt content plus print metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceiptPrintResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/receipts:
+    get:
+      summary: List the authenticated student's or parent's receipts
+      operationId: listOwnReceipts
+      x-permissions: [fee.receipt.view_own]
+      parameters:
+        - { in: query, name: academicSessionId, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Own receipts only
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceiptPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+      description: Client-generated request identity; replay returns the existing result.
+  responses:
+    BadRequest:
+      description: Invalid or incomplete request
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Authentication required
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Permission or scope denied
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Resource not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Duplicate, overpayment, voided challan, settled line, or already-decided request
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,12}\.\d{2}$'
+    PaymentMethod:
+      type: string
+      enum: [CASH, BANK_TRANSFER, CHEQUE]
+    PaymentStatus:
+      type: string
+      enum: [POSTED, REVERSED]
+    ReceiptStatus:
+      type: string
+      enum: [ISSUED, VOID]
+    AllocationInput:
+      type: object
+      required: [challanLineId, amount]
+      additionalProperties: false
+      properties:
+        challanLineId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+    CreatePaymentRequest:
+      type: object
+      required: [studentId, academicSessionId, amount, method, receivedAt]
+      additionalProperties: false
+      properties:
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        paymentReference:
+          type: string
+          maxLength: 120
+          description: Required for BANK_TRANSFER and CHEQUE; omitted or null for CASH.
+        receivedAt: { type: string, format: date-time }
+        allocations:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/AllocationInput' }
+          description: Optional. Omit to allocate oldest due first.
+        note: { type: string, maxLength: 500 }
+    Payment:
+      type: object
+      required: [id, studentId, academicSessionId, amount, method, receivedAt, collectorUserId, status, currency]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        paymentReference: { type: string, maxLength: 120, nullable: true }
+        receivedAt: { type: string, format: date-time }
+        collectorUserId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        currency: { type: string, enum: [PKR] }
+    PaymentAllocation:
+      type: object
+      required: [id, challanId, challanLineId, challanNumber, feeTypeName, amount]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        challanId: { type: string, format: uuid }
+        challanLineId: { type: string, format: uuid }
+        challanNumber: { type: string, maxLength: 30 }
+        feeTypeName: { type: string, maxLength: 120 }
+        amount: { $ref: '#/components/schemas/Money' }
+    ReceiptLine:
+      type: object
+      required: [challanId, challanNumber, challanLineId, feeTypeName, amount]
+      additionalProperties: false
+      properties:
+        challanId: { type: string, format: uuid }
+        challanNumber: { type: string, maxLength: 30 }
+        challanLineId: { type: string, format: uuid }
+        feeTypeName: { type: string, maxLength: 120 }
+        amount: { $ref: '#/components/schemas/Money' }
+    Receipt:
+      type: object
+      required: [id, receiptNumber, paymentId, studentId, studentName, studentIdentifier, className, academicSessionId, sessionLabel, amount, method, receivedAt, collectorName, issuedAt, remainingBalanceAtIssue, status, currency, lines, school]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        receiptNumber: { type: string, pattern: '^RCP-[A-Za-z0-9-]+-\d+$' }
+        paymentId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        studentName: { type: string, maxLength: 200 }
+        studentIdentifier: { type: string, maxLength: 100 }
+        className: { type: string, maxLength: 100 }
+        academicSessionId: { type: string, format: uuid }
+        sessionLabel: { type: string, maxLength: 50 }
+        amount: { $ref: '#/components/schemas/Money' }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        paymentReference: { type: string, maxLength: 120, nullable: true }
+        receivedAt: { type: string, format: date-time }
+        collectorName: { type: string, maxLength: 200 }
+        issuedAt: { type: string, format: date-time }
+        remainingBalanceAtIssue: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/ReceiptStatus' }
+        voidedAt: { type: string, format: date-time, nullable: true }
+        voidReason: { type: string, maxLength: 500, nullable: true }
+        currency: { type: string, enum: [PKR] }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ReceiptLine' }
+        school:
+          type: object
+          required: [name]
+          additionalProperties: false
+          properties:
+            name: { type: string, maxLength: 200 }
+            address: { type: string, maxLength: 500, nullable: true }
+            logoUrl: { type: string, maxLength: 500, nullable: true }
+    PaymentResult:
+      type: object
+      required: [payment, allocations, receipt, studentBalance]
+      additionalProperties: false
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentAllocation' }
+        receipt: { $ref: '#/components/schemas/Receipt' }
+        studentBalance: { $ref: '#/components/schemas/StudentBalanceSummary' }
+    PaymentDetail:
+      type: object
+      required: [payment, allocations, receipt]
+      additionalProperties: false
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentAllocation' }
+        receipt: { $ref: '#/components/schemas/Receipt' }
+    StudentBalanceSummary:
+      type: object
+      required: [studentId, academicSessionId, totalOutstanding, totalPaid, totalAdjusted, currency, asOf]
+      additionalProperties: false
+      properties:
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        totalOutstanding: { $ref: '#/components/schemas/Money' }
+        totalPaid: { $ref: '#/components/schemas/Money' }
+        totalAdjusted: { $ref: '#/components/schemas/Money' }
+        currency: { type: string, enum: [PKR] }
+        asOf: { type: string, format: date-time }
+    CreateReversalRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReversalDecisionRequest:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+        decisionNote: { type: string, maxLength: 500 }
+    ReversalRequest:
+      type: object
+      required: [id, targetType, targetId, studentId, academicSessionId, amount, reason, requestedBy, requestedAt, status, currency]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        targetType: { type: string, enum: [PAYMENT, ADJUSTMENT] }
+        targetId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        academicSessionId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        reason: { type: string, maxLength: 500 }
+        requestedBy: { type: string, format: uuid }
+        requestedAt: { type: string, format: date-time }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
+        decidedBy: { type: string, format: uuid, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        decisionNote: { type: string, maxLength: 500, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        currency: { type: string, enum: [PKR] }
+    ReversalResult:
+      type: object
+      required: [reversal, payment, receipt, studentBalance]
+      additionalProperties: false
+      properties:
+        reversal: { $ref: '#/components/schemas/ReversalRequest' }
+        payment: { $ref: '#/components/schemas/Payment' }
+        receipt: { $ref: '#/components/schemas/Receipt' }
+        studentBalance: { $ref: '#/components/schemas/StudentBalanceSummary' }
+    ReceiptPrintResult:
+      type: object
+      required: [receipt, printId, printedAt, reprintCount]
+      additionalProperties: false
+      properties:
+        receipt: { $ref: '#/components/schemas/Receipt' }
+        printId: { type: string, format: uuid }
+        printedAt: { type: string, format: date-time }
+        reprintCount: { type: integer, minimum: 0 }
+    ReceiptPage:
+      type: object
+      required: [items, page, pageSize, totalCount]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Receipt' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 50 }
+        totalCount: { type: integer, minimum: 0 }
+    Error:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code: { type: string, maxLength: 80 }
+        message: { type: string, maxLength: 500 }
+        correlationId: { type: string, maxLength: 100 }
