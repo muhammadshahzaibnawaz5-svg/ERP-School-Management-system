@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/finance-source-reconciliation.schema.json",
+  "title": "Finance Source Reconciliation Contract",
+  "description": "Payload schema returned by Fees and Staff & Salary modules when queried by Finance for period totals reconciliation.",
+  "type": "object",
+  "required": [
+    "sourceModule",
+    "academicSessionId",
+    "periodStart",
+    "periodEnd",
+    "currency",
+    "postedGrossIn",
+    "postedGrossOut",
+    "reversalsIn",
+    "reversalsOut",
+    "netAmount",
+    "postedTransactionCount",
+    "reversalCount",
+    "dataAsOf",
+    "generatedAt"
+  ],
+  "properties": {
+    "sourceModule": {
+      "type": "string",
+      "enum": ["FEES", "STAFF_SALARY"]
+    },
+    "academicSessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date"
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date"
+    },
+    "currency": {
+      "type": "string",
+      "const": "PKR"
+    },
+    "postedGrossIn": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d{2}$"
+    },
+    "postedGrossOut": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d{2}$"
+    },
+    "reversalsIn": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d{2}$"
+    },
+    "reversalsOut": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d{2}$"
+    },
+    "netAmount": {
+      "type": "string",
+      "pattern": "^-?\\d+\\.\\d{2}$"
+    },
+    "postedTransactionCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reversalCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dataAsOf": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

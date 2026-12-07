@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/recipient-directory-read.schema.json",
+  "title": "Fee Reminder Recipient Directory Read Model",
+  "description": "Read-only recipient projection consumed from Admission/Student/Identity. It exposes opaque contact references and masked addresses only; raw contact addresses must never appear in this contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "asOf", "students", "hasMore"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "asOf": { "type": "string", "format": "date-time" },
+    "students": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/StudentRecipients" }
+    },
+    "hasMore": { "type": "boolean" },
+    "nextCursor": { "type": ["string", "null"], "maxLength": 200 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "hasMore": { "const": true } },
+        "required": ["hasMore"]
+      },
+      "then": { "required": ["nextCursor"] }
+    }
+  ],
+  "$defs": {
+    "StudentRecipients": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["studentId", "studentDisplayName", "portalAccount", "guardians", "sourceUpdatedAt"],
+      "properties": {
+        "studentId": { "type": "string", "format": "uuid" },
+        "studentDisplayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "portalAccount": { "$ref": "#/$defs/PortalAccount" },
+        "guardians": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/Guardian" }
+        },
+        "sourceUpdatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PortalAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["ACTIVE", "MISSING", "DISABLED"] },
+        "accountRef": { "type": ["string", "null"], "maxLength": 128 },
+        "studentUserId": { "type": ["string", "null"], "format": "uuid" }
+      }
+    },
+    "Guardian": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["guardianRef", "relationship", "consent", "optedOut", "preferredChannel", "channels"],
+      "properties": {
+        "guardianRef": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "relationship": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "consent": { "type": "string", "enum": ["GRANTED", "DENIED", "UNKNOWN"] },
+        "optedOut": {
+          "type": "boolean",
+          "description": "True means the guardian has opted out of all external fee reminders."
+        },
+        "preferredChannel": {
+          "oneOf": [
+            { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+            { "type": "null" }
+          ]
+        },
+        "channels": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "$ref": "#/$defs/GuardianChannel" }
+        }
+      }
+    },
+    "GuardianChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "verified", "optedOut", "contactRef", "normalizedContactHash", "maskedAddress"],
+      "properties": {
+        "channel": { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+        "verified": { "type": "boolean" },
+        "optedOut": {
+          "type": "boolean",
+          "description": "True means this channel is opted out for this guardian."
+        },
+        "contactRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque reference resolved by MSG-02 through the owning contact directory. Never a raw address."
+        },
+        "normalizedContactHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 of the channel-normalized contact value, used for duplicate detection."
+        },
+        "maskedAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display-only masked value, for example a partially hidden phone number or email address."
+        }
+      }
+    }
+  }
+}

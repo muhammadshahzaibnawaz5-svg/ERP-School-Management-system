@@ -1,0 +1,805 @@
+openapi: 3.0.3
+info:
+  title: Fee Reminders API
+  version: 1.0.0
+  license:
+    name: Proprietary
+    url: 'https://lms.local/license'
+  description: >
+    FEE-09 staff worklist, reminder history, manual send/resend, suppression,
+    and audit-evidence contracts. Dues and recipient data are consumed from
+    their owning modules; delivery is dispatched only through MSG-02. No
+    endpoint edits a fee balance, payment, receipt, contact, or messaging
+    provider. All operations are authorized server-side.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Worklist
+    description: Students with unpaid or approaching-due fees and their next reminder state.
+  - name: Reminders
+    description: Reminder detail, history, manual send, and resend operations.
+  - name: Suppressions
+    description: Student- or obligation-scoped reminder suppression and lift.
+  - name: Audit
+    description: Read-only append-only reminder audit evidence.
+paths:
+  /fee-reminders/worklist:
+    get:
+      tags: [Worklist]
+      operationId: listFeeReminderWorklist
+      summary: List students with unpaid or approaching-due fees
+      description: >
+        Returns one row per student with total outstanding, most urgent due
+        date/state, next reminder status, last outcome, recipient state, and
+        data issues. Requires `fee.reminder.view`; school-wide access requires
+        `fee.reminder.view_all`.
+      x-permissions: [fee.reminder.view]
+      parameters:
+        - $ref: '#/components/parameters/StudentId'
+        - $ref: '#/components/parameters/ClassId'
+        - $ref: '#/components/parameters/AcademicSessionId'
+        - $ref: '#/components/parameters/DueState'
+        - $ref: '#/components/parameters/ReminderStatus'
+        - $ref: '#/components/parameters/DateFrom'
+        - $ref: '#/components/parameters/DateTo'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Worklist page
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorklistPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/students/{studentId}/worklist:
+    get:
+      tags: [Worklist]
+      operationId: getFeeReminderWorklistStudent
+      summary: Read one student's reminder worklist detail
+      x-permissions: [fee.reminder.view]
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        '200':
+          description: Student worklist detail
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorklistDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/history:
+    get:
+      tags: [Reminders]
+      operationId: listFeeReminderHistory
+      summary: Filter append-only reminder history
+      x-permissions: [fee.reminder.view]
+      parameters:
+        - $ref: '#/components/parameters/StudentId'
+        - $ref: '#/components/parameters/ClassId'
+        - $ref: '#/components/parameters/AcademicSessionId'
+        - $ref: '#/components/parameters/DateFrom'
+        - $ref: '#/components/parameters/DateTo'
+        - $ref: '#/components/parameters/ReminderType'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/ReminderStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: History page
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/{reminderId}:
+    get:
+      tags: [Reminders]
+      operationId: getFeeReminder
+      summary: Read one reminder with recipient and delivery evidence
+      x-permissions: [fee.reminder.view]
+      parameters:
+        - $ref: '#/components/parameters/ReminderIdPath'
+      responses:
+        '200':
+          description: Reminder detail
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/manual-send:
+    post:
+      tags: [Reminders]
+      operationId: manualSendFeeReminder
+      summary: Manually send or resend a fee reminder to a currently eligible student
+      description: >
+        The server recomputes the current cycle and most urgent due state. A
+        duplicate is always treated as an audited resend linked to the existing
+        reminder: failed recipients are re-queued, and if none failed the
+        response is a no-op resend (`NO_FAILED_RECIPIENTS`) that sends nothing.
+        A new manual send counts toward the overdue cap and is audited. Requires
+        `fee.reminder.send`.
+      x-permissions: [fee.reminder.send]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManualSendRequest' }
+      responses:
+        '201':
+          description: Reminder created
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderDetail' }
+        '200':
+          description: Existing reminder returned, resend queued, or no-op resend when no recipient failed
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/{reminderId}/resend:
+    post:
+      tags: [Reminders]
+      operationId: resendFeeReminder
+      summary: Resend failed recipients of an existing reminder
+      description: >
+        Only failed recipients of the same reminder may be resent. A resend is
+        audited, does not create a new reminder, and does not consume an
+        overdue-cap slot. Requires `fee.reminder.send`.
+      x-permissions: [fee.reminder.send]
+      parameters:
+        - $ref: '#/components/parameters/ReminderIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResendRequest' }
+      responses:
+        '200':
+          description: Resend accepted
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/suppressions:
+    post:
+      tags: [Suppressions]
+      operationId: suppressFeeReminders
+      summary: Suppress reminders for a student or obligation
+      description: >
+        Requires a mandatory reason. Pending reminders are cancelled; future
+        cycles are suppressed; history is preserved. Requires
+        `fee.reminder.suppress`.
+      x-permissions: [fee.reminder.suppress]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SuppressionRequest' }
+      responses:
+        '201':
+          description: Suppression created
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuppressionView' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/suppressions/{suppressionId}/lift:
+    post:
+      tags: [Suppressions]
+      operationId: liftFeeReminderSuppression
+      summary: Lift a reminder suppression
+      x-permissions: [fee.reminder.suppress]
+      parameters:
+        - $ref: '#/components/parameters/SuppressionIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LiftSuppressionRequest' }
+      responses:
+        '200':
+          description: Suppression lifted
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuppressionView' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /fee-reminders/audit-events:
+    get:
+      tags: [Audit]
+      operationId: listFeeReminderAuditEvents
+      summary: Read reminder audit evidence
+      description: >
+        Read-only append-only audit evidence. Requires
+        `fee.reminder.audit.view`; the successful read appends
+        `REMINDER_AUDIT_VIEWED`. No amounts or contact details are returned.
+      x-permissions: [fee.reminder.audit.view]
+      parameters:
+        - $ref: '#/components/parameters/StudentId'
+        - $ref: '#/components/parameters/AuditAction'
+        - $ref: '#/components/parameters/DateFrom'
+        - $ref: '#/components/parameters/DateTo'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Audit page
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    NoStore:
+      description: Sensitive data must not be cached.
+      schema: { type: string, example: no-store }
+  parameters:
+    StudentId:
+      in: query
+      name: studentId
+      schema: { type: string, format: uuid }
+    StudentIdPath:
+      in: path
+      name: studentId
+      required: true
+      schema: { type: string, format: uuid }
+    ClassId:
+      in: query
+      name: classId
+      schema: { type: string, format: uuid }
+    AcademicSessionId:
+      in: query
+      name: academicSessionId
+      schema: { type: string, format: uuid }
+    DueState:
+      in: query
+      name: dueState
+      schema:
+        type: string
+        enum: [NOT_YET_APPROACHING, APPROACHING, DUE_TODAY, OVERDUE, SETTLED, VOIDED, MISSING_DUE_DATE]
+    ReminderStatus:
+      in: query
+      name: reminderStatus
+      schema:
+        type: string
+        enum: [SCHEDULED, QUEUED, SENT, DELIVERED, PARTIALLY_DELIVERED, FAILED, CANCELLED, SUPPRESSED]
+    ReminderType:
+      in: query
+      name: reminderType
+      schema:
+        type: string
+        enum: [APPROACHING, DUE, OVERDUE]
+    Channel:
+      in: query
+      name: channel
+      schema:
+        type: string
+        enum: [PORTAL, SMS, EMAIL, WHATSAPP]
+    DateFrom:
+      in: query
+      name: dateFrom
+      schema: { type: string, format: date }
+    DateTo:
+      in: query
+      name: dateTo
+      schema: { type: string, format: date }
+    Page:
+      in: query
+      name: page
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      in: query
+      name: pageSize
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: Unique per actor and command; replay returns the original outcome.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    ReminderIdPath:
+      in: path
+      name: reminderId
+      required: true
+      schema: { type: string, format: uuid }
+    SuppressionIdPath:
+      in: path
+      name: suppressionId
+      required: true
+      schema: { type: string, format: uuid }
+    AuditAction:
+      in: query
+      name: action
+      schema:
+        type: string
+        enum:
+          - REMINDER_MANUAL_SEND
+          - REMINDER_RESEND
+          - REMINDER_SUPPRESSED
+          - REMINDER_SUPPRESSION_LIFTED
+          - REMINDER_DELIVERY_FAILED
+          - REMINDER_HISTORY_VIEWED
+          - REMINDER_AUDIT_VIEWED
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Permission or scope denied
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Resource not found in the caller's scope
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Duplicate, stale, or invalid state transition
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnprocessableEntity:
+      description: Eligible request cannot be fulfilled under policy
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Required source, audit, or messaging capability unavailable
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    WorklistItem:
+      type: object
+      required:
+        - studentId
+        - studentName
+        - classId
+        - className
+        - academicSessionId
+        - sessionLabel
+        - totalOutstanding
+        - currency
+        - dueState
+        - deliverableRecipientState
+        - suppressionState
+        - dataIssues
+        - itemCount
+      properties:
+        studentId: { type: string, format: uuid }
+        studentName: { type: string, minLength: 1, maxLength: 200 }
+        classId: { type: string, format: uuid }
+        className: { type: string, minLength: 1, maxLength: 120 }
+        academicSessionId: { type: string, format: uuid }
+        sessionLabel: { type: string, minLength: 1, maxLength: 60 }
+        totalOutstanding: { type: string, pattern: '^(?!0+\.00$)\d{1,12}\.\d{2}$' }
+        currency: { type: string, enum: [PKR] }
+        mostUrgentDueDate: { type: string, format: date, nullable: true }
+        dueState:
+          type: string
+          enum: [NOT_YET_APPROACHING, APPROACHING, DUE_TODAY, OVERDUE, SETTLED, VOIDED, MISSING_DUE_DATE]
+        nextReminderId: { type: string, format: uuid, nullable: true }
+        nextReminderDate: { type: string, format: date, nullable: true }
+        nextReminderStatus:
+          type: string
+          nullable: true
+          enum: [SCHEDULED, QUEUED, SENT, DELIVERED, PARTIALLY_DELIVERED, FAILED, CANCELLED, SUPPRESSED]
+        lastReminderOutcome: { type: string, maxLength: 80, nullable: true }
+        lastReminderAt: { type: string, format: date-time, nullable: true }
+        deliverableRecipientState:
+          type: string
+          enum: [AVAILABLE, NO_EXTERNAL_RECIPIENT, NO_PORTAL_ACCOUNT, RESOLUTION_FAILED]
+        suppressionState:
+          type: string
+          enum: [NONE, STUDENT_SUPPRESSED, OBLIGATION_SUPPRESSED]
+        dataIssues:
+          type: array
+          items:
+            type: string
+            enum: [MISSING_DUE_DATE, INVALID_DUE_DATE, NO_ACTIVE_OBLIGATION]
+        itemCount: { type: integer, minimum: 0 }
+    WorklistPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WorklistItem' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    ObligationDetail:
+      type: object
+      required: [obligationId, description, outstandingAmount, currency, dueState, settlementStatus]
+      properties:
+        obligationId: { type: string, format: uuid }
+        description: { type: string, minLength: 1, maxLength: 200 }
+        outstandingAmount: { type: string, pattern: '^(?!0+\.00$)\d{1,12}\.\d{2}$' }
+        currency: { type: string, enum: [PKR] }
+        dueDate: { type: string, format: date, nullable: true }
+        dueState:
+          type: string
+          enum: [NOT_YET_APPROACHING, APPROACHING, DUE_TODAY, OVERDUE, SETTLED, VOIDED, MISSING_DUE_DATE]
+        settlementStatus:
+          type: string
+          enum: [UNPAID, PARTIALLY_SETTLED, SETTLED, VOIDED]
+    WorklistDetail:
+      allOf:
+        - $ref: '#/components/schemas/WorklistItem'
+        - type: object
+          required: [items, recipients, recentHistory]
+          properties:
+            items:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/ObligationDetail' }
+            recipients:
+              type: array
+              maxItems: 20
+              items: { $ref: '#/components/schemas/RecipientView' }
+            recentHistory:
+              type: array
+              maxItems: 20
+              items: { $ref: '#/components/schemas/HistoryEvent' }
+    ReminderDetail:
+      type: object
+      required:
+        - reminderId
+        - studentId
+        - cycleDate
+        - reminderType
+        - status
+        - totalOutstanding
+        - currency
+        - dueDate
+        - dueState
+        - itemCount
+        - scheduledAt
+        - recipients
+      properties:
+        reminderId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        cycleDate: { type: string, format: date }
+        reminderType:
+          type: string
+          enum: [APPROACHING, DUE, OVERDUE]
+        status:
+          type: string
+          enum: [SCHEDULED, QUEUED, SENT, DELIVERED, PARTIALLY_DELIVERED, FAILED, CANCELLED, SUPPRESSED]
+        totalOutstanding: { type: string, pattern: '^(?!0+\.00$)\d{1,12}\.\d{2}$' }
+        currency: { type: string, enum: [PKR] }
+        dueDate: { type: string, format: date }
+        dueState:
+          type: string
+          enum: [APPROACHING, DUE_TODAY, OVERDUE]
+        itemCount: { type: integer, minimum: 1 }
+        scheduledAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time, nullable: true }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        cancellationReason: { type: string, maxLength: 500, nullable: true }
+        manualSendReason: { type: string, maxLength: 500, nullable: true }
+        lastActionOutcome:
+          type: string
+          nullable: true
+          enum: [CREATED, EXISTING, RESEND_QUEUED, NO_FAILED_RECIPIENTS]
+          description: Outcome of the most recent staff command that returned this reminder.
+        correlationId: { type: string, maxLength: 100 }
+        recipients:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/RecipientView' }
+    RecipientView:
+      type: object
+      required: [recipientId, recipientType, deliveryMode, status, channelAttempts]
+      properties:
+        recipientId: { type: string, format: uuid }
+        recipientType:
+          type: string
+          enum: [STUDENT, GUARDIAN]
+        deliveryMode:
+          type: string
+          enum: [IN_SYSTEM, EXTERNAL]
+        status:
+          type: string
+          enum: [PENDING, QUEUED, SENT, DELIVERED, FAILED, SKIPPED, OPTED_OUT]
+        preferredChannel:
+          type: string
+          nullable: true
+          enum: [PORTAL, SMS, EMAIL, WHATSAPP]
+        maskedAddress: { type: string, maxLength: 120, nullable: true }
+        guardianCount: { type: integer, minimum: 0 }
+        channelAttempts:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ChannelAttemptView' }
+    ChannelAttemptView:
+      type: object
+      required: [channel, status, automaticAttemptCount, manualResendCount, attempts]
+      properties:
+        channel:
+          type: string
+          enum: [SMS, EMAIL, WHATSAPP]
+        status:
+          type: string
+          enum: [QUEUED, IN_PROGRESS, ACCEPTED, DELIVERED, FAILED, CANCELLED]
+        automaticAttemptCount: { type: integer, minimum: 0, maximum: 4 }
+        manualResendCount: { type: integer, minimum: 0 }
+        nextRetryAt: { type: string, format: date-time, nullable: true }
+        lastFailureCode: { type: string, maxLength: 80, nullable: true }
+        lastFailureReasonSafe: { type: string, maxLength: 500, nullable: true }
+        attempts:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/DeliveryAttemptView' }
+    DeliveryAttemptView:
+      type: object
+      required: [attemptNo, attemptKind, status]
+      properties:
+        attemptNo: { type: integer, minimum: 1 }
+        attemptKind:
+          type: string
+          enum: [INITIAL, RETRY, FALLBACK, MANUAL_RESEND]
+        status:
+          type: string
+          enum: [QUEUED, ACCEPTED, DELIVERED, FAILED_TRANSIENT, FAILED_PERMANENT, CANCELLED]
+        providerMessageId: { type: string, maxLength: 200, nullable: true }
+        failureCode: { type: string, maxLength: 80, nullable: true }
+        failureReasonSafe: { type: string, maxLength: 500, nullable: true }
+        queuedAt: { type: string, format: date-time }
+        attemptedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+    HistoryEvent:
+      oneOf:
+        - $ref: '#/components/schemas/ReminderHistoryEvent'
+        - $ref: '#/components/schemas/ReminderConditionEvent'
+    ReminderHistoryEvent:
+      type: object
+      required: [eventId, eventType, reminderId, studentId, recipientId, channel, amountSnapshot, dueDate, reminderType, cycleDate, status, actorSystem, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType:
+          type: string
+          enum:
+            - SCHEDULED
+            - QUEUED
+            - ATTEMPT_QUEUED
+            - ATTEMPT_ACCEPTED
+            - DELIVERED
+            - ATTEMPT_FAILED
+            - RETRY_SCHEDULED
+            - FALLBACK_SELECTED
+            - RECALCULATED
+            - CANCELLED
+            - SUPPRESSED
+            - SUPPRESSION_LIFTED
+            - MANUAL_SEND
+            - RESEND
+        reminderId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        recipientId: { type: string, format: uuid }
+        channel:
+          type: string
+          enum: [PORTAL, SMS, EMAIL, WHATSAPP]
+        maskedAddress: { type: string, maxLength: 120, nullable: true }
+        status: { type: string, minLength: 1, maxLength: 50 }
+        amountSnapshot: { type: string, pattern: '^(?!0+\.00$)\d{1,12}\.\d{2}$' }
+        dueDate: { type: string, format: date }
+        reminderType:
+          type: string
+          enum: [APPROACHING, DUE, OVERDUE]
+        cycleDate: { type: string, format: date }
+        actorUserId: { type: string, format: uuid, nullable: true }
+        actorSystem: { type: boolean }
+        reason: { type: string, maxLength: 500, nullable: true }
+        failureCode: { type: string, maxLength: 80, nullable: true }
+        correlationId: { type: string, maxLength: 100, nullable: true }
+        occurredAt: { type: string, format: date-time }
+    ReminderConditionEvent:
+      type: object
+      required: [eventId, eventType, studentId, cycleDate, condition, status, actorSystem, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType:
+          type: string
+          enum: [RECIPIENT_UNRESOLVED, NO_DELIVERABLE_RECIPIENT]
+        studentId: { type: string, format: uuid }
+        cycleDate: { type: string, format: date }
+        condition: { type: string, minLength: 1, maxLength: 80 }
+        status: { type: string, minLength: 1, maxLength: 50 }
+        actorUserId: { type: string, format: uuid, nullable: true }
+        actorSystem: { type: boolean }
+        reason: { type: string, maxLength: 500, nullable: true }
+        failureCode: { type: string, maxLength: 80, nullable: true }
+        correlationId: { type: string, maxLength: 100, nullable: true }
+        occurredAt: { type: string, format: date-time }
+    HistoryPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/HistoryEvent' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    AuditEvent:
+      type: object
+      required: [eventId, action, affectedEntityType, affectedEntityId, outcome, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        actorUserId: { type: string, format: uuid, nullable: true }
+        actorRoleContext: { type: string, maxLength: 100, nullable: true }
+        action:
+          type: string
+          enum:
+            - REMINDER_MANUAL_SEND
+            - REMINDER_RESEND
+            - REMINDER_SUPPRESSED
+            - REMINDER_SUPPRESSION_LIFTED
+            - REMINDER_DELIVERY_FAILED
+            - REMINDER_HISTORY_VIEWED
+            - REMINDER_AUDIT_VIEWED
+        affectedEntityType: { type: string, maxLength: 50 }
+        affectedEntityId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid, nullable: true }
+        outcome: { type: string, maxLength: 50 }
+        reasonCode: { type: string, maxLength: 80, nullable: true }
+        correlationId: { type: string, maxLength: 100, nullable: true }
+        occurredAt: { type: string, format: date-time }
+    AuditPage:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    ManualSendRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, reason]
+      properties:
+        studentId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ResendRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        recipientIds:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+    SuppressionRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, reason]
+      properties:
+        studentId: { type: string, format: uuid }
+        obligationId: { type: string, format: uuid, nullable: true }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    LiftSuppressionRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    SuppressionView:
+      type: object
+      required: [suppressionId, studentId, scope, reason, suppressedBy, suppressedAt]
+      properties:
+        suppressionId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid }
+        obligationId: { type: string, format: uuid, nullable: true }
+        scope:
+          type: string
+          enum: [STUDENT, OBLIGATION]
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        suppressedBy: { type: string, format: uuid }
+        suppressedAt: { type: string, format: date-time }
+        liftedBy: { type: string, format: uuid, nullable: true }
+        liftedAt: { type: string, format: date-time, nullable: true }
+        liftReason: { type: string, maxLength: 500, nullable: true }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - PERMISSION_DENIED
+            - SCOPE_DENIED
+            - NOT_FOUND
+            - DUPLICATE_REMINDER
+            - REMINDER_NOT_FAILED
+            - REMINDER_ALREADY_DELIVERED
+            - OVERDUE_CAP_REACHED
+            - STUDENT_NOT_ELIGIBLE
+            - STUDENT_SUPPRESSED
+            - OBLIGATION_SUPPRESSED
+            - NO_DELIVERABLE_RECIPIENT
+            - IDEMPOTENCY_KEY_REUSED
+            - STALE_REMINDER
+            - SOURCE_UNAVAILABLE
+            - AUDIT_UNAVAILABLE
+            - MESSAGING_UNAVAILABLE
+        correlationId: { type: string, maxLength: 100 }

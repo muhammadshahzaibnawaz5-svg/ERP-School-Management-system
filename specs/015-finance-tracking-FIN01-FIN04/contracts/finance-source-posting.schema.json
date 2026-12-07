@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/finance-source-posting.schema.json",
+  "title": "Finance Source Posting Domain Events",
+  "description": "Event contract consumed by Finance from Fees and Staff & Salary outboxes to ingest posted receipts, refunds, payroll, payments, and reversals.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "sourceModule",
+    "sourceRecordType",
+    "sourceRecordReference",
+    "sourceStatus",
+    "sourceTimestamp",
+    "amount",
+    "currency",
+    "transactionDate",
+    "paymentMethod",
+    "academicSessionId",
+    "correlationId"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Globally unique event ID for exactly-once inbox deduplication"
+    },
+    "eventType": {
+      "type": "string",
+      "enum": [
+        "fees.receipt.posted",
+        "fees.refund.posted",
+        "fees.reversal.posted",
+        "staff.payroll.posted",
+        "staff.payment.posted",
+        "staff.payroll.reversed",
+        "staff.payment.reversed"
+      ]
+    },
+    "eventVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "sourceModule": {
+      "type": "string",
+      "enum": ["FEES", "STAFF_SALARY"]
+    },
+    "sourceRecordType": {
+      "type": "string",
+      "enum": [
+        "PAYMENT_RECEIPT",
+        "FEE_REFUND",
+        "PAYMENT_REVERSAL",
+        "PAYROLL_POSTING",
+        "STAFF_PAYMENT",
+        "PAYROLL_REVERSAL"
+      ]
+    },
+    "sourceRecordReference": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sourceStatus": {
+      "type": "string",
+      "enum": ["POSTED", "REVERSED"]
+    },
+    "sourceTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^[1-9]\\d*\\.\\d{2}$",
+      "description": "Monetary amount formatted as 2-decimal string (e.g. 15000.00)"
+    },
+    "currency": {
+      "type": "string",
+      "const": "PKR"
+    },
+    "transactionDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "paymentMethod": {
+      "type": "string",
+      "enum": ["CASH", "BANK_TRANSFER", "CHEQUE", "OTHER"]
+    },
+    "academicSessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "studentId": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Student UUID for fee transactions"
+    },
+    "staffId": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Staff UUID for staff money transactions"
+    },
+    "originalSourceEventId": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Original source event ID being reversed (required for reversal events)"
+    },
+    "originalSourceRecordReference": {
+      "type": ["string", "null"],
+      "type": "string",
+      "description": "Original source record reference being reversed"
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Reversal reason from source module"
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

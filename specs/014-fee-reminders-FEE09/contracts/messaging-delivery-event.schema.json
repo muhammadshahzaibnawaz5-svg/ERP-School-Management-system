@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/messaging-delivery-event.schema.json",
+  "title": "Fee Reminder Messaging Delivery Event",
+  "description": "Optional delivery-confirmation event consumed from MSG-02. DELIVERED is recorded only when this event is received; provider ACCEPTED is not delivery.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "eventVersion", "dispatchId", "providerMessageId", "channel", "status", "occurredAt"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "const": "MESSAGE_DELIVERY_STATUS" },
+    "eventVersion": { "const": "1.0" },
+    "dispatchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "providerMessageId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "channel": { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+    "status": { "type": "string", "enum": ["DELIVERED", "FAILED"] },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "failureCode": { "type": ["string", "null"], "maxLength": 80 },
+    "failureReasonSafe": { "type": ["string", "null"], "maxLength": 500 },
+    "correlationId": { "type": ["string", "null"], "maxLength": 100 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "FAILED" } },
+        "required": ["status"]
+      },
+      "then": { "required": ["failureCode"] }
+    }
+  ]
+}

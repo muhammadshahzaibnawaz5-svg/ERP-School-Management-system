@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/messaging-capabilities.schema.json",
+  "title": "Fee Reminder Messaging Capabilities",
+  "description": "Read-only channel capability projection consumed from MSG-02. Only channels that are both configured and authorized are eligible for fee reminders.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "asOf", "channels"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "asOf": { "type": "string", "format": "date-time" },
+    "channels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["channel", "configured", "authorized", "supportsDeliveryConfirmation"],
+        "properties": {
+          "channel": { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+          "configured": { "type": "boolean" },
+          "authorized": { "type": "boolean" },
+          "supportsDeliveryConfirmation": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

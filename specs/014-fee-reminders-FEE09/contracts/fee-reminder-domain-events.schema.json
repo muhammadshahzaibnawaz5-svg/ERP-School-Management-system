@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/fee-reminder-domain-events.schema.json",
+  "title": "Fee Reminder Domain Events",
+  "description": "Events emitted by Fee Reminders for scheduling, delivery, failure, cancellation, suppression, manual send, and resend. No raw contact details are included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "actorSystem",
+    "correlationId",
+    "studentId",
+    "status"
+  ],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": {
+      "type": "string",
+      "enum": [
+        "FeeReminderScheduled",
+        "FeeReminderQueued",
+        "FeeReminderSent",
+        "FeeReminderDelivered",
+        "FeeReminderPartiallyDelivered",
+        "FeeReminderFailed",
+        "FeeReminderCancelled",
+        "FeeReminderSuppressed",
+        "FeeReminderSuppressionLifted",
+        "FeeReminderManualSent",
+        "FeeReminderResent",
+        "FeeReminderRecalculated"
+      ]
+    },
+    "eventVersion": { "const": "1.0" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "actorUserId": { "type": ["string", "null"], "format": "uuid" },
+    "actorSystem": { "type": "boolean" },
+    "correlationId": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "reminderId": { "type": ["string", "null"], "format": "uuid" },
+    "studentId": { "type": "string", "format": "uuid" },
+    "cycleDate": { "type": ["string", "null"], "format": "date" },
+    "reminderType": {
+      "type": ["string", "null"],
+      "enum": ["APPROACHING", "DUE", "OVERDUE", null]
+    },
+    "amountSnapshot": {
+      "type": ["string", "null"],
+      "pattern": "^(?!0+\\.00$)\\d{1,12}\\.\\d{2}$"
+    },
+    "dueDate": { "type": ["string", "null"], "format": "date" },
+    "recipientId": { "type": ["string", "null"], "format": "uuid" },
+    "channel": {
+      "type": ["string", "null"],
+      "enum": ["PORTAL", "SMS", "EMAIL", "WHATSAPP", null]
+    },
+    "status": { "type": "string", "minLength": 1, "maxLength": 50 },
+    "reasonCode": { "type": ["string", "null"], "maxLength": 80 }
+  }
+}

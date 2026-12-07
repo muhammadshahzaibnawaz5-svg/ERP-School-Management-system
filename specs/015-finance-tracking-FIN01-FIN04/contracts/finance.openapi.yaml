@@ -1,0 +1,955 @@
+openapi: 3.0.3
+info:
+  title: Finance Tracking API
+  version: 1.0.0
+  description: >
+    REST API contracts for Finance Tracking and Money Recording (FIN-01..FIN-04).
+    Provides endpoints for manual non-fee income and general expense recording, approval workflows,
+    category management, threshold rule configuration, multi-report views, PDF/Excel export jobs,
+    source module health monitoring, and append-only audit evidence.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+
+paths:
+  /finance/transactions:
+    get:
+      summary: List finance transactions
+      description: Returns a paginated list of money transactions matching filter criteria.
+      x-permissions: [finance.view]
+      parameters:
+        - name: academicSessionId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dateFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [IN, OUT]
+        - name: originType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MANUAL, FEES, STAFF_SALARY]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, POSTED, REJECTED, REVERSED]
+        - name: categoryId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Paginated transaction list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      summary: Record manual money transaction
+      description: Submits a new manual non-fee income entry or general expense. Requires Idempotency-Key.
+      x-permissions: [finance.transaction.record]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransactionRequest'
+      responses:
+        '201':
+          description: Transaction created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Duplicate transaction candidate detected without confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateWarningResponse'
+
+  /finance/transactions/{id}:
+    get:
+      summary: Get money transaction details
+      x-permissions: [finance.view]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyTransactionDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /finance/transactions/{id}/approve:
+    post:
+      summary: Approve pending manual transaction
+      description: Approves a pending transaction. Server verifies caller is not the transaction creator.
+      x-permissions: [finance.transaction.approve]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyTransaction'
+        '403':
+          description: Forbidden (e.g., self-approval attempted or missing permission)
+        '409':
+          description: Transaction not in PENDING state
+
+  /finance/transactions/{id}/reject:
+    post:
+      summary: Reject pending manual transaction
+      x-permissions: [finance.transaction.approve]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyTransaction'
+
+  /finance/transactions/{id}/reverse:
+    post:
+      summary: Reverse posted manual transaction
+      description: Performs full reversal of a posted manual transaction and creates an optional replacement transaction.
+      x-permissions: [finance.transaction.reverse]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReverseTransactionRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorrectionResult'
+
+  /finance/categories:
+    get:
+      summary: List money categories
+      x-permissions: [finance.view]
+      parameters:
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [IN, OUT]
+        - name: includeInactive
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MoneyCategory'
+
+    post:
+      summary: Create manual money category
+      x-permissions: [finance.category.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCategoryRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyCategory'
+
+  /finance/categories/{id}:
+    patch:
+      summary: Update/Deactivate money category
+      x-permissions: [finance.category.manage]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                isActive:
+                  type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoneyCategory'
+
+  /finance/approval-rules:
+    get:
+      summary: List approval threshold rules
+      x-permissions: [finance.approval_rule.manage]
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApprovalRule'
+
+    post:
+      summary: Configure approval threshold rule
+      x-permissions: [finance.approval_rule.manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApprovalRuleRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRule'
+
+  /finance/reports/{reportType}:
+    get:
+      summary: Get finance report data
+      description: Returns financial report DTO for screen display.
+      x-permissions: [finance.view]
+      parameters:
+        - name: reportType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [MONEY_IN, MONEY_OUT_EXPENSES, CONSOLIDATED, STUDENT_FEE, STAFF_MONEY]
+        - name: academicSessionId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: dateFrom
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: paymentMethod
+          in: query
+          schema:
+            type: string
+            enum: [CASH, BANK_TRANSFER, CHEQUE, OTHER]
+        - name: studentId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: staffId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportView'
+
+  /finance/reports/{reportType}/exports:
+    post:
+      summary: Request report export job
+      description: Enqueues an asynchronous export job for PDF or Excel. Requires report-specific export permission.
+      x-permissions: [finance.export.money_in, finance.export.money_out, finance.export.consolidated, finance.export.student_fee, finance.export.staff_money]
+      parameters:
+        - name: reportType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [MONEY_IN, MONEY_OUT_EXPENSES, CONSOLIDATED, STUDENT_FEE, STAFF_MONEY]
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExportRequest'
+      responses:
+        '202':
+          description: Export job accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportRecord'
+
+  /finance/exports/{exportId}:
+    get:
+      summary: Get export job status
+      x-permissions: [finance.view]
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportRecord'
+
+  /finance/exports/{exportId}/download:
+    get:
+      summary: Download exported report file
+      description: Streams private PDF or Excel file. Requires specific export permission.
+      x-permissions: [finance.export.money_in, finance.export.money_out, finance.export.consolidated, finance.export.student_fee, finance.export.staff_money]
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: File download stream
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="money-in-report-2026.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /finance/source-health:
+    get:
+      summary: Get source sync checkpoints & reconciliation status
+      x-permissions: [finance.reconciliation.view]
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceHealthResponse'
+
+  /finance/audit-events:
+    get:
+      summary: View finance audit log
+      x-permissions: [finance.audit.view]
+      parameters:
+        - name: transactionId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Authentication required
+    Forbidden:
+      description: Missing required permission
+    NotFound:
+      description: Resource not found
+
+  schemas:
+    MoneyTransaction:
+      type: object
+      required:
+        - id
+        - transactionReference
+        - direction
+        - originType
+        - transactionKind
+        - categoryId
+        - amount
+        - currency
+        - transactionDate
+        - academicSessionId
+        - paymentMethod
+        - status
+        - approvalState
+        - createdBySystem
+      properties:
+        id:
+          type: string
+          format: uuid
+        transactionReference:
+          type: string
+        direction:
+          type: string
+          enum: [IN, OUT]
+        originType:
+          type: string
+          enum: [MANUAL, FEES, STAFF_SALARY]
+        transactionKind:
+          type: string
+          enum: [STANDARD, REVERSAL]
+        categoryId:
+          type: string
+          format: uuid
+        categoryName:
+          type: string
+        amount:
+          type: string
+          example: "15000.00"
+        currency:
+          type: string
+          example: "PKR"
+        transactionDate:
+          type: string
+          format: date
+        academicSessionId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          enum: [CASH, BANK_TRANSFER, CHEQUE, OTHER]
+        payerReference:
+          type: string
+        payeeVendor:
+          type: string
+        description:
+          type: string
+        externalReference:
+          type: string
+        note:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, POSTED, REJECTED, REVERSED]
+        approvalState:
+          type: string
+          enum: [NOT_REQUIRED, PENDING, APPROVED, REJECTED]
+        createdBySystem:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    MoneyTransactionDetail:
+      allOf:
+        - $ref: '#/components/schemas/MoneyTransaction'
+        - type: object
+          properties:
+            sourceLink:
+              type: object
+              properties:
+                sourceModule:
+                  type: string
+                sourceRecordReference:
+                  type: string
+                sourceTimestamp:
+                  type: string
+                  format: date-time
+            correctionLink:
+              type: object
+              properties:
+                originalTransactionId:
+                  type: string
+                  format: uuid
+                reversalTransactionId:
+                  type: string
+                  format: uuid
+                replacementTransactionId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+
+    TransactionPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MoneyTransaction'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PaginationMeta:
+      type: object
+      required: [page, limit, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        totalItems:
+          type: integer
+        totalPages:
+          type: integer
+
+    CreateTransactionRequest:
+      type: object
+      required:
+        - direction
+        - categoryId
+        - amount
+        - transactionDate
+        - academicSessionId
+        - paymentMethod
+      properties:
+        direction:
+          type: string
+          enum: [IN, OUT]
+        categoryId:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          pattern: '^\d+\.\d{2}$'
+          example: "25000.00"
+        transactionDate:
+          type: string
+          format: date
+        academicSessionId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          enum: [CASH, BANK_TRANSFER, CHEQUE, OTHER]
+        payerReference:
+          type: string
+        payeeVendor:
+          type: string
+        description:
+          type: string
+        externalReference:
+          type: string
+        note:
+          type: string
+        confirmDuplicate:
+          type: boolean
+          default: false
+
+    ReverseTransactionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+        replacement:
+          $ref: '#/components/schemas/CreateTransactionRequest'
+
+    CorrectionResult:
+      type: object
+      required: [reversalTransaction]
+      properties:
+        reversalTransaction:
+          $ref: '#/components/schemas/MoneyTransaction'
+        replacementTransaction:
+          $ref: '#/components/schemas/MoneyTransaction'
+
+    MoneyCategory:
+      type: object
+      required: [id, name, direction, originType, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        direction:
+          type: string
+          enum: [IN, OUT]
+        originType:
+          type: string
+          enum: [MANUAL, SOURCE_OWNED]
+        sourceModule:
+          type: string
+        isActive:
+          type: boolean
+
+    CreateCategoryRequest:
+      type: object
+      required: [name, direction]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        direction:
+          type: string
+          enum: [IN, OUT]
+
+    ApprovalRule:
+      type: object
+      required: [id, scopeType, direction, thresholdAmount, requiredPermission, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scopeType:
+          type: string
+          enum: [DIRECTION, CATEGORY]
+        direction:
+          type: string
+          enum: [IN, OUT]
+        categoryId:
+          type: string
+          format: uuid
+        thresholdAmount:
+          type: string
+          example: "50000.00"
+        requiredPermission:
+          type: string
+        isActive:
+          type: boolean
+
+    CreateApprovalRuleRequest:
+      type: object
+      required: [scopeType, direction, thresholdAmount]
+      properties:
+        scopeType:
+          type: string
+          enum: [DIRECTION, CATEGORY]
+        direction:
+          type: string
+          enum: [IN, OUT]
+        categoryId:
+          type: string
+          format: uuid
+        thresholdAmount:
+          type: string
+          pattern: '^\d+\.\d{2}$'
+        requiredPermission:
+          type: string
+          default: finance.transaction.approve
+
+    ReportView:
+      type: object
+      required: [reportType, academicSessionId, dateFrom, dateTo, summary, rows]
+      properties:
+        reportType:
+          type: string
+        academicSessionId:
+          type: string
+          format: uuid
+        dateFrom:
+          type: string
+          format: date
+        dateTo:
+          type: string
+          format: date
+        dataAsOf:
+          type: string
+          format: date-time
+        incompleteDataWarning:
+          type: boolean
+        summary:
+          type: object
+          properties:
+            totalGrossIn:
+              type: string
+            totalGrossOut:
+              type: string
+            totalNetIn:
+              type: string
+            totalNetOut:
+              type: string
+            currency:
+              type: string
+              example: "PKR"
+            totalRows:
+              type: integer
+        rows:
+          type: array
+          items:
+            type: object
+
+    CreateExportRequest:
+      type: object
+      required: [format, academicSessionId, dateFrom, dateTo]
+      properties:
+        format:
+          type: string
+          enum: [PDF, EXCEL]
+        academicSessionId:
+          type: string
+          format: uuid
+        dateFrom:
+          type: string
+          format: date
+        dateTo:
+          type: string
+          format: date
+        filters:
+          type: object
+
+    ExportRecord:
+      type: object
+      required: [id, reportType, format, status, requestedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reportType:
+          type: string
+        format:
+          type: string
+          enum: [PDF, EXCEL]
+        status:
+          type: string
+          enum: [QUEUED, PROCESSING, COMPLETED, FAILED, DENIED, EXPIRED]
+        rowCount:
+          type: integer
+        requestedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        failureReasonSafe:
+          type: string
+        downloadUrl:
+          type: string
+
+    DuplicateWarningResponse:
+      type: object
+      required: [warning, candidateTransactions]
+      properties:
+        warning:
+          type: string
+          example: "Candidate duplicate transaction detected"
+        candidateTransactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/MoneyTransaction'
+
+    SourceHealthResponse:
+      type: object
+      required: [checkpoints, reconciliations]
+      properties:
+        checkpoints:
+          type: array
+          items:
+            type: object
+            properties:
+              sourceModule:
+                type: string
+              status:
+                type: string
+                enum: [HEALTHY, DEGRADED, UNAVAILABLE]
+              lastSuccessAt:
+                type: string
+                format: date-time
+        reconciliations:
+          type: array
+          items:
+            type: object
+            properties:
+              sourceModule:
+                type: string
+              status:
+                type: string
+                enum: [MATCH, MISMATCH, SOURCE_UNAVAILABLE]
+              differenceAmount:
+                type: string
+
+    AuditEventPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

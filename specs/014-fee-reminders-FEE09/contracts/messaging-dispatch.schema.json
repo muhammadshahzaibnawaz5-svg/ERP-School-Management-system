@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/messaging-dispatch.schema.json",
+  "title": "Fee Reminder Messaging Dispatch",
+  "description": "Single-dispatch request/response contract consumed from MSG-02. MSG-02 resolves the opaque contact reference and must not create a second logical message for the same dispatchId.",
+  "oneOf": [
+    { "$ref": "#/$defs/DispatchRequest" },
+    { "$ref": "#/$defs/DispatchResponse" }
+  ],
+  "$defs": {
+    "DispatchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dispatchId",
+        "reminderId",
+        "recipientId",
+        "channel",
+        "recipientContactRef",
+        "templateKey",
+        "templateData",
+        "correlationId",
+        "requestedAt",
+        "deliveryConfirmationRequested"
+      ],
+      "properties": {
+        "dispatchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Idempotency key for this single dispatch. A replay must return the same logical result."
+        },
+        "reminderId": { "type": "string", "format": "uuid" },
+        "recipientId": { "type": "string", "format": "uuid" },
+        "channel": { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+        "recipientContactRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque contact reference. MSG-02 resolves it through the owning directory; no raw address is sent in this contract."
+        },
+        "templateKey": {
+          "type": "string",
+          "enum": ["FEE_REMINDER_APPROACHING", "FEE_REMINDER_DUE", "FEE_REMINDER_OVERDUE"]
+        },
+        "templateData": { "$ref": "#/$defs/TemplateData" },
+        "correlationId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "deliveryConfirmationRequested": { "type": "boolean" }
+      }
+    },
+    "TemplateData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schoolName", "studentDisplayName", "amount", "currency", "dueDate", "dueState", "contactInstruction", "locale"],
+      "properties": {
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "studentDisplayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "amount": { "type": "string", "pattern": "^(?!0+\\.00$)\\d{1,12}\\.\\d{2}$" },
+        "currency": { "const": "PKR" },
+        "dueDate": { "type": "string", "format": "date" },
+        "dueState": { "type": "string", "enum": ["APPROACHING", "DUE_TODAY", "OVERDUE"] },
+        "contactInstruction": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "locale": { "type": "string", "minLength": 2, "maxLength": 20 }
+      }
+    },
+    "DispatchResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dispatchId", "channel", "status", "retryable", "correlationId"],
+      "properties": {
+        "dispatchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerMessageId": { "type": ["string", "null"], "maxLength": 200 },
+        "channel": { "type": "string", "enum": ["SMS", "EMAIL", "WHATSAPP"] },
+        "status": { "type": "string", "enum": ["ACCEPTED", "REJECTED"] },
+        "retryable": { "type": "boolean" },
+        "failureCode": { "type": ["string", "null"], "maxLength": 80 },
+        "acceptedAt": { "type": ["string", "null"], "format": "date-time" },
+        "correlationId": { "type": "string", "minLength": 1, "maxLength": 100 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "REJECTED" } },
+            "required": ["status"]
+          },
+          "then": { "required": ["failureCode"] }
+        }
+      ]
+    }
+  }
+}

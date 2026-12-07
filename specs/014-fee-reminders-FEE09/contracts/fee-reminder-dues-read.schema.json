@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/fee-reminder-dues-read.schema.json",
+  "title": "Fee Reminder Dues Read Model",
+  "description": "Read-only dues projection consumed from FEE-05. One row is one outstanding or historical obligation. Fee Reminders must not edit, derive, or persist an editable balance from this data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "asOf", "schoolDate", "items", "hasMore"],
+  "properties": {
+    "contractVersion": { "const": "1.0" },
+    "asOf": { "type": "string", "format": "date-time" },
+    "schoolDate": { "type": "string", "format": "date" },
+    "items": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/DueItem" }
+    },
+    "hasMore": { "type": "boolean" },
+    "nextCursor": { "type": ["string", "null"], "maxLength": 200 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "hasMore": { "const": true } },
+        "required": ["hasMore"]
+      },
+      "then": { "required": ["nextCursor"] }
+    }
+  ],
+  "$defs": {
+    "DueItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "studentId",
+        "academicSessionId",
+        "classId",
+        "studentDisplayName",
+        "classDisplayName",
+        "sessionLabel",
+        "obligationId",
+        "description",
+        "outstandingAmount",
+        "currency",
+        "dueDate",
+        "settlementStatus",
+        "isOverdue",
+        "sourceUpdatedAt"
+      ],
+      "properties": {
+        "studentId": { "type": "string", "format": "uuid" },
+        "academicSessionId": { "type": "string", "format": "uuid" },
+        "classId": { "type": "string", "format": "uuid" },
+        "studentDisplayName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "classDisplayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sessionLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "obligationId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Billing challan-line identity. The same obligation must not be represented twice in one response page."
+        },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "outstandingAmount": {
+          "type": "string",
+          "pattern": "^(?!0+\\.00$)\\d{1,12}\\.\\d{2}$",
+          "description": "Derived outstanding PKR amount. Must be greater than 0.00 for a current obligation."
+        },
+        "currency": { "const": "PKR" },
+        "dueDate": {
+          "oneOf": [
+            { "type": "string", "format": "date" },
+            { "type": "null" }
+          ],
+          "description": "Null means the source has no valid due date. Fee Reminders must flag it, not guess it."
+        },
+        "settlementStatus": {
+          "type": "string",
+          "enum": ["UNPAID", "PARTIALLY_SETTLED", "SETTLED", "VOIDED"]
+        },
+        "isOverdue": {
+          "type": "boolean",
+          "description": "Source-supplied convenience flag. Fee Reminders recomputes due state from the school date and due date; this flag is not authoritative for reminder timing."
+        },
+        "sourceUpdatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
