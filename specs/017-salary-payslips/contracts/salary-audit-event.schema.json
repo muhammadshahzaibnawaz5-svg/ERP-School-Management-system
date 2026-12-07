@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/staff-salary/salary-audit-event.schema.json",
+  "title": "Salary Audit Event",
+  "description": "Privacy-minimized append-only evidence for STF-02/STF-04 actions and protected reads. Amounts, basic salary, net pay, payslip bytes, and recipient addresses are structurally absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "eventId", "occurredAt", "schoolId", "actor", "action", "outcome", "correlationId"],
+  "properties": {
+    "schemaVersion": { "const": "salary-audit-event/1" },
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "schoolId": { "type": "string", "format": "uuid" },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["USER", "SYSTEM"] },
+        "actorId": { "type": ["string", "null"], "format": "uuid" },
+        "permissionContext": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "pattern": "^staff\\.(salary|payroll|payslip)\\.[a-z_.]+$" }
+        },
+        "scopeContext": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["schoolId"],
+          "properties": {
+            "schoolId": { "type": "string", "format": "uuid" },
+            "departmentIds": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+          }
+        }
+      }
+    },
+    "action": {
+      "enum": [
+        "salary.configuration.create",
+        "salary.configuration.close",
+        "payroll.run.create",
+        "payroll.run.calculate",
+        "payroll.run.submit",
+        "payroll.run.approve",
+        "payroll.run.reject",
+        "payroll.run.release",
+        "salary.list.export",
+        "payslip.generate",
+        "payslip.download",
+        "payslip.delivery.enqueue",
+        "payslip.delivery.attempt",
+        "payslip.delivery.retry",
+        "payslip.delivery.resend",
+        "payslip.delivery.failed",
+        "correction.open",
+        "correction.complete",
+        "staff.recipient_email.change",
+        "salary.history.read",
+        "salary.audit.read",
+        "salary.access.denied"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "staffId": { "type": "string", "format": "uuid" },
+        "configurationId": { "type": "string", "format": "uuid" },
+        "runId": { "type": "string", "format": "uuid" },
+        "runVersionId": { "type": "string", "format": "uuid" },
+        "runVersionNo": { "type": "integer", "minimum": 1 },
+        "payslipId": { "type": "string", "format": "uuid" },
+        "payslipVersionNo": { "type": "integer", "minimum": 1 },
+        "exportId": { "type": "string", "format": "uuid" },
+        "correctionCaseId": { "type": "string", "format": "uuid" },
+        "deliveryAttemptNo": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "stateChange": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["field", "from", "to"],
+      "properties": {
+        "field": { "enum": ["runState", "payslipState", "deliveryStatus", "exportStatus", "correctionStatus"] },
+        "from": { "type": ["string", "null"], "maxLength": 32 },
+        "to": { "type": "string", "maxLength": 32 }
+      }
+    },
+    "reasonCode": {
+      "type": ["string", "null"],
+      "enum": [
+        null,
+        "REJECTION",
+        "CORRECTION",
+        "RESEND",
+        "RECIPIENT_UPDATE",
+        "TRANSFER_FAILED",
+        "RATE_LIMITED",
+        "INVALID_ADDRESS",
+        "MISSING_ATTENDANCE",
+        "MISSING_LEAVE_CLASSIFICATION",
+        "NEGATIVE_NET_PAY",
+        "SELF_APPROVAL_DENIED",
+        "SCOPE_DENIED",
+        "STATE_CONFLICT",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    "outcome": { "enum": ["SUCCEEDED", "DENIED", "REJECTED", "FAILED"] },
+    "reasonText": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Operator-supplied reason where the action requires one. Never a salary amount or recipient address."
+    },
+    "correlationId": { "type": "string", "minLength": 8, "maxLength": 64 },
+    "sourceModule": { "type": ["string", "null"], "maxLength": 40 }
+  }
+}

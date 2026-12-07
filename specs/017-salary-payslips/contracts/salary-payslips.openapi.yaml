@@ -1,0 +1,1022 @@
+openapi: 3.0.3
+info:
+  title: Salary and Payslips API
+  version: 1.0.0
+  description: >
+    STF-02 salary configuration and calculation plus STF-04 salary lists, PDF payslips, and email delivery.
+    All operations are authenticated, deny-by-default, scope-checked server-side, and return
+    `Cache-Control: no-store`. Amounts are PKR decimal strings. No endpoint applies tax, loans, bonuses,
+    overtime, bank transfers, or Finance posting.
+servers:
+  - url: /api/v1
+security:
+  - sessionAuth: []
+tags:
+  - name: Configuration
+  - name: Runs
+  - name: Lists
+  - name: Payslips
+  - name: Delivery
+  - name: History
+
+paths:
+  /staff-salary/configurations:
+    post:
+      tags: [Configuration]
+      operationId: createSalaryConfiguration
+      summary: Record an effective-dated monthly basic salary
+      description: >
+        Creates one configuration effective from the stated date and closes the currently open configuration
+        the day before. Rejected for overlapping ranges, non-positive or over-precise amounts, unsupported
+        currency, or a date inside an approved/issued pay period (use correction instead).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SalaryConfigurationCreate' }
+      responses:
+        '201':
+          description: Configuration created and prior range closed.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryConfiguration' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/staff/{staffId}/configurations:
+    get:
+      tags: [Configuration]
+      operationId: listSalaryConfigurations
+      summary: Read configuration history (amounts require staff.salary.view)
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Effective-dated configuration rows newest first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryConfigurationPage' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /staff-salary/runs:
+    post:
+      tags: [Runs]
+      operationId: createSalaryRun
+      summary: Create the single run for a pay period
+      description: >
+        Derives the school-local pay period and creates one run root. A repeated request for the same period
+        returns the existing run with `200`; concurrent creation cannot produce a second run.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SalaryRunCreate' }
+      responses:
+        '201':
+          description: Run created with version 1 in DRAFT.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryRun' }
+        '200':
+          description: Existing run for this period returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryRun' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/calculate:
+    post:
+      tags: [Runs]
+      operationId: calculateSalaryRun
+      summary: Calculate all lines for a draft version
+      description: >
+        Recalculates from configuration in force, employment, frozen calendar revision, attendance, and approved
+        leave. Returns per-line flags; flagged lines block submission. Allowed only in DRAFT or REJECTED-derived
+        draft state.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedCommand' }
+      responses:
+        '200':
+          description: Recalculated version with totals and line flags.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryRunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}:
+    get:
+      tags: [Runs]
+      operationId: getSalaryRunVersion
+      summary: Read one run version
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+      responses:
+        '200':
+          description: Version header, state, totals, and approval context.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryRunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/lines:
+    get:
+      tags: [Runs, Lists]
+      operationId: listSalaryRunLines
+      summary: Read the salary list lines
+      description: >
+        Returns one line per included staff member with amounts (requires `staff.salary.view`), proration context,
+        chargeable day counts, deductions, net pay, and flags. Unapproved versions are limited to the preparer and
+        approver.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Paginated salary list lines and run totals.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalaryRunLinePage' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/submit:
+    post:
+      tags: [Runs]
+      operationId: submitSalaryRun
+      summary: Submit a calculated version for review
+      description: >
+        Blocked when any line carries a flag. Sets SUBMITTED and prevents further preparer edits.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedCommand' }
+      responses:
+        '200': { $ref: '#/components/responses/RunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Flagged' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/approve:
+    post:
+      tags: [Runs]
+      operationId: approveSalaryRun
+      summary: Approve a submitted version
+      description: >
+        Requires a different actor from the preparer. Freezes amounts and the input snapshot. Approval does not
+        release or send.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedCommand' }
+      responses:
+        '200': { $ref: '#/components/responses/RunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Flagged' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/reject:
+    post:
+      tags: [Runs]
+      operationId: rejectSalaryRun
+      summary: Reject a submitted version with a reason
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/VersionedCommand'
+                - type: object
+                  required: [reason]
+                  properties:
+                    reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200': { $ref: '#/components/responses/RunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/release:
+    post:
+      tags: [Runs]
+      operationId: releaseSalaryRun
+      summary: Release an approved version for delivery
+      description: >
+        Separate permission and audit. Only an ISSUED version may send payslip email.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedCommand' }
+      responses:
+        '200': { $ref: '#/components/responses/RunVersion' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/runs/{runId}/corrections:
+    post:
+      tags: [Runs]
+      operationId: openCorrectionCase
+      summary: Open a correction on an approved or issued version
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectionCreate' }
+      responses:
+        '201':
+          description: Correction case opened and a new draft version created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CorrectionCase' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/exports:
+    post:
+      tags: [Lists]
+      operationId: exportSalaryList
+      summary: Generate a PDF of an approved or issued salary list
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                departmentId: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Export queued for generation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportRecord' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/exports/{exportId}/download:
+    get:
+      tags: [Lists]
+      operationId: downloadSalaryListExport
+      summary: Download a ready salary-list PDF
+      parameters:
+        - $ref: '#/components/parameters/ExportId'
+      responses:
+        '200':
+          description: Private PDF bytes.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Content-Disposition:
+              schema: { type: string, example: attachment; filename="salary-list-2026-11.pdf" }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/payslips:
+    post:
+      tags: [Payslips]
+      operationId: generatePayslips
+      summary: Generate one PDF payslip per included staff member
+      description: >
+        Allowed for APPROVED or ISSUED versions only. Repeated generation returns existing current payslips and
+        creates no duplicate current version.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                staffIds:
+                  type: array
+                  maxItems: 500
+                  items: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Generation queued; existing current payslips are returned instead of regenerated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayslipGenerationResult' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [Payslips]
+      operationId: listRunPayslips
+      summary: List payslips and their current state for a version
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Paginated payslip summaries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayslipPage' }
+        '403': { $ref: '#/components/responses/Denied' }
+
+  /staff-salary/payslips/{payslipId}/send:
+    post:
+      tags: [Delivery]
+      operationId: sendPayslip
+      summary: Enqueue the initial email send
+      description: >
+        Requires an ISSUED version, a current payslip, and a verified work email. Attaches only that recipient's
+        PDF. Idempotent per payslip version; duplicate automatic triggers send nothing.
+      parameters:
+        - $ref: '#/components/parameters/PayslipId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Delivery queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryStatus' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Not deliverable (missing/invalid address, superseded payslip, or unreleased run).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/payslips/send:
+    post:
+      tags: [Delivery]
+      operationId: sendRunPayslips
+      summary: Enqueue email delivery for the current payslips of an issued version
+      description: >
+        Requires an ISSUED version and `staff.payslip.deliver`. Enqueues one delivery job per current payslip.
+        A recipient without a verified address is reported as not deliverable and never fails the batch.
+        Duplicate triggers for an already-sent payslip version are skipped, never re-sent.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                staffIds:
+                  type: array
+                  maxItems: 500
+                  items: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Per-recipient enqueue result; one failure never blocks other recipients.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryBatchResult' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: The run is not issued, or no current payslip exists.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /staff-salary/payslips/{payslipId}/resend:
+    post:
+      tags: [Delivery]
+      operationId: resendPayslip
+      summary: Deliberately resend with a required reason
+      parameters:
+        - $ref: '#/components/parameters/PayslipId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '202':
+          description: Resend queued and audited.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryStatus' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /staff-salary/runs/{runId}/versions/{versionNo}/delivery:
+    get:
+      tags: [Delivery]
+      operationId: listDeliveryStatus
+      summary: Read delivery status for a version
+      description: Returns pending, sending, sent, failed, and not-deliverable items without salary amounts.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/VersionNo'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: status
+          in: query
+          schema: { enum: [PENDING, SENDING, SENT, FAILED, NOT_DELIVERABLE] }
+      responses:
+        '200':
+          description: Paginated delivery items with safe failure reasons.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryStatusPage' }
+        '403': { $ref: '#/components/responses/Denied' }
+
+  /staff-salary/me/payslips:
+    get:
+      tags: [Payslips]
+      operationId: listOwnPayslips
+      summary: List the caller's own issued payslips
+      description: Staff link is resolved from the session; no staff id is accepted.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Own payslips only.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnPayslipPage' }
+        '403': { $ref: '#/components/responses/Denied' }
+
+  /staff-salary/me/payslips/{payslipId}/download:
+    get:
+      tags: [Payslips]
+      operationId: downloadOwnPayslip
+      summary: Download the caller's own current payslip PDF
+      parameters:
+        - $ref: '#/components/parameters/PayslipId'
+      responses:
+        '200':
+          description: Private PDF bytes for the caller only.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /staff-salary/history:
+    get:
+      tags: [History]
+      operationId: readSalaryHistory
+      summary: Reconstruct salary, payslip, delivery, and correction history
+      description: Requires staff.payroll.history.view; amounts additionally require staff.salary.view. The read is audited.
+      parameters:
+        - name: staffId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: runId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Chronological version and event references.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryPage' }
+        '403': { $ref: '#/components/responses/Denied' }
+
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: lms_session
+
+  parameters:
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    VersionNo:
+      name: versionNo
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    StaffId:
+      name: staffId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PayslipId:
+      name: payslipId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    PageToken:
+      name: pageToken
+      in: query
+      schema: { type: string, maxLength: 512 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+
+  headers:
+    NoStore:
+      description: Private salary data must not be cached.
+      schema: { type: string, enum: ['no-store'] }
+
+  responses:
+    RunVersion:
+      description: Updated run version.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SalaryRunVersion' }
+    Invalid:
+      description: Validation failed; no state changed.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Denied:
+      description: Not permitted, or the target does not exist or is outside scope.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Not found within the caller's scope.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Stale version, duplicate, state conflict, self-approval, or idempotency conflict.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Flagged:
+      description: Calculation flags block submission or approval.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DependencyUnavailable:
+      description: Required calendar, settings, attendance, leave, audit, or identity data is unavailable; nothing changed.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status]
+      properties:
+        type: { type: string, maxLength: 100 }
+        title: { type: string, maxLength: 200 }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string, maxLength: 500, description: Never contains a salary amount or recipient address. }
+        instance: { type: string, maxLength: 200 }
+        code:
+          type: string
+          maxLength: 64
+          example: SELF_APPROVAL_DENIED
+        flaggedStaff:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [staffId, flags]
+            properties:
+              staffId: { type: string, format: uuid }
+              staffNumber: { type: string, maxLength: 32 }
+              flags:
+                type: array
+                maxItems: 8
+                items:
+                  enum:
+                    - NO_EFFECTIVE_CONFIGURATION
+                    - EMPLOYMENT_NOT_COVERED
+                    - AMBIGUOUS_EMPLOYMENT
+                    - MISSING_ATTENDANCE
+                    - MISSING_LEAVE_CLASSIFICATION
+                    - NEGATIVE_NET_PAY
+                    - AMOUNT_OUT_OF_BOUNDS
+                    - CURRENCY_MISMATCH
+
+    Money:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$'
+
+    SignedMoney:
+      type: string
+      description: Used only where a draft calculation may be negative; a negative value always carries NEGATIVE_NET_PAY and cannot be approved.
+      pattern: '^-?(0|[1-9][0-9]{0,9})\.[0-9]{2}$'
+
+    SalaryConfigurationCreate:
+      type: object
+      additionalProperties: false
+      required: [staffId, monthlyBasic, effectiveFrom]
+      properties:
+        staffId: { type: string, format: uuid }
+        monthlyBasic: { $ref: '#/components/schemas/Money' }
+        currency: { enum: [PKR], default: PKR }
+        effectiveFrom: { type: string, format: date }
+        changeReason: { type: string, maxLength: 500 }
+
+    SalaryConfiguration:
+      type: object
+      additionalProperties: false
+      required: [id, staffId, monthlyBasic, currency, effectiveFrom, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        monthlyBasic: { $ref: '#/components/schemas/Money' }
+        currency: { enum: [PKR] }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date, nullable: true }
+        changeReason: { type: string, nullable: true, maxLength: 500 }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+
+    SalaryConfigurationPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SalaryConfiguration' }
+        nextPageToken: { type: string, nullable: true }
+
+    SalaryRunCreate:
+      type: object
+      additionalProperties: false
+      required: [year, month]
+      properties:
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        month: { type: integer, minimum: 1, maximum: 12 }
+
+    SalaryRun:
+      type: object
+      additionalProperties: false
+      required: [id, payPeriod, latestVersionNo, latestState]
+      properties:
+        id: { type: string, format: uuid }
+        payPeriod:
+          type: object
+          additionalProperties: false
+          required: [year, month, startsOn, endsOn]
+          properties:
+            year: { type: integer }
+            month: { type: integer }
+            startsOn: { type: string, format: date }
+            endsOn: { type: string, format: date }
+        latestVersionNo: { type: integer, minimum: 1 }
+        latestState:
+          enum: [DRAFT, CALCULATED, SUBMITTED, APPROVED, REJECTED, ISSUED]
+
+    VersionedCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, minimum: 1 }
+
+    RunTotals:
+      type: object
+      additionalProperties: false
+      required: [totalBasic, totalEarnings, totalDeductions, totalNet, currency]
+      properties:
+        totalBasic: { $ref: '#/components/schemas/Money' }
+        totalEarnings: { $ref: '#/components/schemas/Money' }
+        totalDeductions: { $ref: '#/components/schemas/Money' }
+        totalNet: { $ref: '#/components/schemas/SignedMoney' }
+        currency: { enum: [PKR] }
+
+    SalaryRunVersion:
+      type: object
+      additionalProperties: false
+      required: [id, runId, versionNo, state, preparedBy, preparedAt, totals, scheduledWorkingDays]
+      properties:
+        id: { type: string, format: uuid }
+        runId: { type: string, format: uuid }
+        versionNo: { type: integer, minimum: 1 }
+        state:
+          enum: [DRAFT, CALCULATED, SUBMITTED, APPROVED, REJECTED, ISSUED]
+        correctionCaseId: { type: string, format: uuid, nullable: true }
+        supersedesVersionId: { type: string, format: uuid, nullable: true }
+        supersededByVersionId: { type: string, format: uuid, nullable: true, description: Set once when a replacement version is approved; the prior amounts remain addressable. }
+        preparedBy: { type: string, format: uuid }
+        preparedAt: { type: string, format: date-time }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        releasedAt: { type: string, format: date-time, nullable: true }
+        scheduledWorkingDays: { type: integer, minimum: 1 }
+        calendarRevisionId: { type: string, format: uuid }
+        totals: { $ref: '#/components/schemas/RunTotals' }
+        flaggedLineCount: { type: integer, minimum: 0 }
+
+    SalaryRunLine:
+      type: object
+      additionalProperties: false
+      required:
+        [id, staffId, staffNumber, fullName, coveredCalendarDays, proratedBasic, scheduledWorkingDays,
+         absentDays, unpaidLeaveDays, absenceDeduction, unpaidLeaveDeduction, totalEarnings,
+         totalDeductions, netPay, flags]
+      properties:
+        id: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        staffNumber: { type: string, maxLength: 32 }
+        fullName: { type: string, maxLength: 200 }
+        designation: { type: string, nullable: true, maxLength: 120 }
+        department: { type: string, nullable: true, maxLength: 120 }
+        coveredCalendarDays: { type: integer, minimum: 0, maximum: 31 }
+        prorationApplied: { type: boolean }
+        proratedBasic: { $ref: '#/components/schemas/Money' }
+        scheduledWorkingDays: { type: integer, minimum: 1 }
+        absentDays: { type: integer, minimum: 0 }
+        unpaidLeaveDays: { type: integer, minimum: 0 }
+        absenceDeduction: { $ref: '#/components/schemas/Money' }
+        unpaidLeaveDeduction: { $ref: '#/components/schemas/Money' }
+        totalEarnings: { $ref: '#/components/schemas/Money' }
+        totalDeductions: { $ref: '#/components/schemas/Money' }
+        netPay: { $ref: '#/components/schemas/SignedMoney' }
+        flags:
+          type: array
+          maxItems: 8
+          items:
+            enum:
+              - NO_EFFECTIVE_CONFIGURATION
+              - EMPLOYMENT_NOT_COVERED
+              - AMBIGUOUS_EMPLOYMENT
+              - MISSING_ATTENDANCE
+              - MISSING_LEAVE_CLASSIFICATION
+              - NEGATIVE_NET_PAY
+              - AMOUNT_OUT_OF_BOUNDS
+              - CURRENCY_MISMATCH
+
+    SalaryRunLinePage:
+      type: object
+      additionalProperties: false
+      required: [items, totals]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SalaryRunLine' }
+        totals: { $ref: '#/components/schemas/RunTotals' }
+        nextPageToken: { type: string, nullable: true }
+
+    CorrectionCreate:
+      type: object
+      additionalProperties: false
+      required: [sourceVersionNo, reason]
+      properties:
+        sourceVersionNo: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+
+    CorrectionCase:
+      type: object
+      additionalProperties: false
+      required: [id, runId, sourceVersionNo, reason, requestedBy, requestedAt, status]
+      properties:
+        id: { type: string, format: uuid }
+        runId: { type: string, format: uuid }
+        sourceVersionNo: { type: integer, minimum: 1 }
+        replacementVersionNo: { type: integer, minimum: 1, nullable: true }
+        reason: { type: string, maxLength: 1000 }
+        requestedBy: { type: string, format: uuid }
+        requestedAt: { type: string, format: date-time }
+        status: { enum: [OPEN, REPLACED, CANCELLED] }
+
+    ExportRecord:
+      type: object
+      additionalProperties: false
+      required: [id, runVersionId, kind, status, requestedAt]
+      properties:
+        id: { type: string, format: uuid }
+        runVersionId: { type: string, format: uuid }
+        kind: { enum: [SALARY_LIST_PDF] }
+        status: { enum: [REQUESTED, GENERATING, READY, FAILED] }
+        lineCount: { type: integer, minimum: 0, nullable: true }
+        requestedAt: { type: string, format: date-time }
+        failureCode: { type: string, nullable: true }
+
+    PayslipSummary:
+      type: object
+      additionalProperties: false
+      required: [id, staffId, staffNumber, versionNo, state, generatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        staffNumber: { type: string, maxLength: 32 }
+        versionNo: { type: integer, minimum: 1 }
+        state: { enum: [CURRENT, SUPERSEDED] }
+        supersedesPayslipId: { type: string, format: uuid, nullable: true }
+        generatedAt: { type: string, format: date-time }
+        deliveryStatus: { enum: [PENDING, SENDING, SENT, FAILED, NOT_DELIVERABLE] }
+
+    PayslipPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PayslipSummary' }
+        nextPageToken: { type: string, nullable: true }
+
+    OwnPayslipPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, payPeriod, versionNo, state, netPay, currency, deliveryStatus]
+            properties:
+              id: { type: string, format: uuid }
+              payPeriod:
+                type: object
+                additionalProperties: false
+                required: [year, month]
+                properties:
+                  year: { type: integer }
+                  month: { type: integer }
+              versionNo: { type: integer, minimum: 1 }
+              state: { enum: [CURRENT, SUPERSEDED] }
+              netPay: { $ref: '#/components/schemas/Money' }
+              currency: { enum: [PKR] }
+              deliveryStatus: { enum: [PENDING, SENDING, SENT, FAILED, NOT_DELIVERABLE] }
+        nextPageToken: { type: string, nullable: true }
+
+    PayslipGenerationResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, existingPayslipIds, queuedStaffIds]
+      properties:
+        jobId: { type: string, format: uuid }
+        existingPayslipIds:
+          type: array
+          items: { type: string, format: uuid }
+        queuedStaffIds:
+          type: array
+          items: { type: string, format: uuid }
+
+    DeliveryStatus:
+      type: object
+      additionalProperties: false
+      required: [payslipId, status, attemptCount]
+      properties:
+        payslipId: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        payPeriod: { type: string, example: '2026-11' }
+        status: { enum: [PENDING, SENDING, SENT, FAILED, NOT_DELIVERABLE] }
+        attemptCount: { type: integer, minimum: 0, description: Total attempts for this payslip version, including deliberate resends. }
+        autoAttemptCount: { type: integer, minimum: 0, maximum: 3, description: Automatic attempts in the current window. }
+        lastAttemptAt: { type: string, format: date-time, nullable: true }
+        failureCode: { type: string, nullable: true }
+        failureReason: { type: string, nullable: true, maxLength: 300 }
+        resendAvailable: { type: boolean }
+        sharedAddressWarning: { type: boolean, default: false, description: Another included staff member in this run version has the same normalized recipient address. Derived at read time; no documents are combined and no peer address is exposed. }
+
+    DeliveryStatusPage:
+      type: object
+      additionalProperties: false
+      required: [items, counts]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryStatus' }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [pending, sending, sent, failed, notDeliverable]
+          properties:
+            pending: { type: integer, minimum: 0 }
+            sending: { type: integer, minimum: 0 }
+            sent: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            notDeliverable: { type: integer, minimum: 0 }
+        nextPageToken: { type: string, nullable: true }
+
+    DeliveryBatchResult:
+      type: object
+      additionalProperties: false
+      required: [queuedCount, skippedCount, notDeliverableCount, items]
+      properties:
+        queuedCount: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
+        notDeliverableCount: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [payslipId, staffId, outcome]
+            properties:
+              payslipId: { type: string, format: uuid }
+              staffId: { type: string, format: uuid }
+              outcome: { enum: [QUEUED, ALREADY_SENT, NOT_DELIVERABLE] }
+              failureCode: { type: string, nullable: true, maxLength: 64 }
+
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [occurredAt, action, outcome]
+            properties:
+              occurredAt: { type: string, format: date-time }
+              action: { type: string, maxLength: 64 }
+              actorId: { type: string, format: uuid, nullable: true }
+              outcome: { enum: [SUCCEEDED, DENIED, REJECTED, FAILED] }
+              reasonCode: { type: string, nullable: true }
+              runId: { type: string, format: uuid, nullable: true }
+              runVersionNo: { type: integer, nullable: true }
+              payslipId: { type: string, format: uuid, nullable: true }
+              payslipVersionNo: { type: integer, nullable: true }
+              amountsIncluded: { type: boolean }
+        nextPageToken: { type: string, nullable: true }

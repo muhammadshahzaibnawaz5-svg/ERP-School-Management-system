@@ -136,6 +136,8 @@
 | MSG-01 | Notices & PTM messages / message templates |
 | MSG-02 | Message delivery via whatsapp, email or SMS |
 
+> **Owner-approved amendments (2026-12-07):** MSG-01 includes an authenticated in-system notice board scoped to each reader's authorized audience and permits immediate or scheduled notices and PTM messages evaluated in the school's configured time zone. MSG-02 delivery outcomes include provider-acceptance status, bounded retries, per-recipient/channel results, and delivery history.
+
 ---
 
 ## 10. School Events

@@ -1,0 +1,85 @@
+# Implementation Plan: Notices and Messages
+
+**Branch**: `018-notices-messages-MSG01-MSG02` | **Date**: 2026-12-07 | **Spec**: [spec.md](./spec.md)
+
+**Input**: Feature specification for MSG-01 and MSG-02, including clarification decisions recorded in `spec.md`.
+
+## Summary
+
+Implement a school-scoped messaging module for notices and PTM messages. The application owns templates, message versions, audience resolution, permission checks, consent/contact eligibility, immutable send snapshots, delivery state, retries, idempotency, privacy, audit history, and the authenticated notice board. External email, SMS, and WhatsApp systems are reached only through provider-neutral adapters; provider choice, credentials, templates, pricing, and provider-specific status semantics remain deployment concerns.
+
+The delivery workflow is an outbox-backed process: one transaction commits the message version, audience/contact snapshot, delivery rows, and dispatch work; workers claim work and process each recipient/channel independently. Provider acceptance becomes `Sent`; later callbacks are reconciliation evidence and diagnostics, never read or handset-delivery claims.
+
+## Technical Context
+
+**Language/Version**: Not selected in the repository; keep domain/application contracts stack-neutral until implementation bootstrap.
+
+**Primary Dependencies**: Existing authentication, roles/permissions, student/enrolment, guardian-link, staff, academic assignment, and school-settings modules; one durable relational store; a background-job/outbox mechanism; configured email, SMS, and WhatsApp adapter implementations.
+
+**Storage**: Relational persistence with transactional uniqueness constraints and append-only audit/attempt records. Private provider credentials belong in deployment secret storage.
+
+**Testing**: Contract, unit, integration, authorization, concurrency/idempotency, privacy, accessibility, and end-to-end acceptance tests. The concrete test runner is selected with the repository stack.
+
+**Target Platform**: Authenticated school web application plus background workers and provider webhook endpoints.
+
+**Project Type**: Web application with a backend messaging module and authenticated notices/board UI.
+
+**Performance Goals**: Support 2,000 recipients per message; 95% of delivery-status, message-list, and board views usable within 3 seconds; 95% of normal 1,000-recipient sends final within 5 minutes, while showing accurate progress and Pending counts.
+
+**Constraints**: Only MSG-01/MSG-02 behavior is in scope. Text-only content; email, SMS, WhatsApp only; no provider selection or API exposure in product behavior; maximum three automatic attempts within 15 minutes; no raw message content or contacts in ordinary logs.
+
+**Scale/Scope**: One school scope with campuses/classes, several thousand recipients per message, retained notices and delivery history under the approved retention policy.
+
+## Constitution Check
+
+*GATE: PASS before Phase 0 research.*
+
+- Requirements authority: all product behavior traces to MSG-01 or MSG-02; dependencies are consumed through documented boundaries.
+- Module ownership: messaging owns templates, messages, snapshots, deliveries, board visibility, and audit evidence; student, guardian, staff, academic, settings, and provider modules retain their records.
+- Least privilege: every write, read, send, retry, resend, approval, withdrawal, and history action checks permission and scope server-side; whole-school/all-staff sends require an independent approver.
+- Privacy and secure handling: contacts and content are minimized, masked, excluded from ordinary logs, and snapshotted only for authorized delivery/audit purposes.
+- Historical integrity: template versions, messages, snapshots, attempts, and audit events are immutable or append-only; corrections create new records.
+- Validation/reliability: authoritative validation, uniqueness, transactional outbox creation, bounded retries, and recovery-safe worker processing are planned.
+- Recovery readiness: messaging records and private delivery evidence require encrypted backup, access control, monitoring, scheduled restore verification, and approved measurable recovery objectives before release.
+- Testing/accessibility/localization: acceptance criteria map to automated and manual checks, including keyboard operation, text statuses, configured language/time zone, and Pakistani context.
+
+*GATE: CONDITIONAL PASS after Phase 1 design.* The design introduces no unapproved provider dependency and isolates provider-specific behavior behind adapters. Release remains blocked until the approved `Requirements.md` amendments are present and backup/restore and recovery-objective tasks are complete.
+
+## Project Structure
+
+```text
+specs/018-notices-messages-MSG01-MSG02/
+├── plan.md
+├── research.md
+├── data-model.md
+├── contracts/
+│   ├── messaging-service.md
+│   └── provider-adapter.md
+├── quickstart.md
+└── tasks.md                 # generated by speckit-tasks
+
+backend/                     # target application layout; repository currently has no source tree
+├── messaging/
+│   ├── domain/              # entities, state transitions, invariants
+│   ├── application/         # commands, authorization, audience resolution, dispatch orchestration
+│   ├── infrastructure/      # persistence, outbox worker, provider adapters, webhook ingestion
+│   └── api/                 # authenticated message/template/delivery/board interfaces
+└── tests/
+    ├── unit/
+    ├── integration/
+    ├── contract/
+    └── e2e/
+
+frontend/                    # target authenticated school UI layout
+└── messaging/
+    ├── authoring/
+    ├── templates/
+    ├── delivery-status/
+    └── notice-board/
+```
+
+**Structure Decision**: Use a modular backend and authenticated frontend feature boundary. The current repository is specification-only, so implementation tasks must first align this structure with the project’s selected application stack without changing the contracts or product scope defined here.
+
+## Complexity Tracking
+
+The outbox, adapter port, and immutable attempt model are required by reliability, privacy, auditability, and idempotency criteria rather than speculative extensibility. Backup/restore work is a required operational control, not optional complexity.

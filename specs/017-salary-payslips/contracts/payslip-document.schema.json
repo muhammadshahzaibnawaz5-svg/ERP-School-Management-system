@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lms.local/contracts/staff-salary/payslip-document.schema.json",
+  "title": "Payslip Document Model",
+  "description": "The immutable render model for one payslip version. This model is the only source for the PDF, the in-app payslip view, and content assertions. Amounts are PKR decimal strings; no implementation detail may add fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "schoolId",
+    "payslipId",
+    "documentVersion",
+    "payPeriod",
+    "issuedAt",
+    "schoolIdentity",
+    "staff",
+    "earnings",
+    "deductions",
+    "totals",
+    "notice",
+    "approvalContext"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "payslip-document/1" },
+    "schoolId": { "type": "string", "format": "uuid" },
+    "payslipId": { "type": "string", "format": "uuid" },
+    "documentVersion": { "type": "integer", "minimum": 1 },
+    "payPeriod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["year", "month", "startsOn", "endsOn", "label"],
+      "properties": {
+        "year": { "type": "integer", "minimum": 2000, "maximum": 2100 },
+        "month": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "startsOn": { "type": "string", "format": "date" },
+        "endsOn": { "type": "string", "format": "date" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "issuedAt": { "type": "string", "format": "date-time" },
+    "schoolIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "address"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "logoRef": { "type": ["string", "null"], "maxLength": 400 }
+      }
+    },
+    "staff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["staffId", "staffNumber", "fullName"],
+      "properties": {
+        "staffId": { "type": "string", "format": "uuid" },
+        "staffNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "designation": { "type": ["string", "null"], "maxLength": 120 },
+        "department": { "type": ["string", "null"], "maxLength": 120 }
+      }
+    },
+    "earnings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["monthlyBasic", "coveredDays", "periodDays", "proratedBasic"],
+      "properties": {
+        "monthlyBasic": { "$ref": "#/$defs/Money" },
+        "coveredDays": { "type": "integer", "minimum": 1, "maximum": 31 },
+        "periodDays": { "type": "integer", "minimum": 28, "maximum": 31 },
+        "proratedBasic": { "$ref": "#/$defs/Money" },
+        "prorationApplied": { "type": "boolean" }
+      }
+    },
+    "deductions": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "days", "amount"],
+        "properties": {
+          "kind": { "enum": ["ABSENT", "UNPAID_LEAVE"] },
+          "days": { "type": "integer", "minimum": 1, "maximum": 31 },
+          "dailyRate": { "$ref": "#/$defs/Money" },
+          "amount": { "$ref": "#/$defs/Money" }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalEarnings", "totalDeductions", "netPay", "currency"],
+      "properties": {
+        "totalEarnings": { "$ref": "#/$defs/Money" },
+        "totalDeductions": { "$ref": "#/$defs/Money" },
+        "netPay": { "$ref": "#/$defs/Money" },
+        "currency": { "const": "PKR" }
+      }
+    },
+    "notice": { "type": "string", "minLength": 1, "maxLength": 400 },
+    "approvalContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runVersionId", "approvedAt"],
+      "properties": {
+        "runVersionId": { "type": "string", "format": "uuid" },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "supersedes": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["payslipId", "documentVersion"],
+      "properties": {
+        "payslipId": { "type": "string", "format": "uuid" },
+        "documentVersion": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$comment": "Arithmetic identities (totals.netPay = totalEarnings - totalDeductions, deduction amounts = days x dailyRate) cannot be expressed in JSON Schema and are enforced by the calculation engine and its tests, not by this document.",
+  "$defs": {
+    "Money": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,9})\\.[0-9]{2}$",
+      "description": "Non-negative PKR amount with exactly two decimals. Net pay may be zero; a negative net pay never reaches a payslip."
+    }
+  }
+}
