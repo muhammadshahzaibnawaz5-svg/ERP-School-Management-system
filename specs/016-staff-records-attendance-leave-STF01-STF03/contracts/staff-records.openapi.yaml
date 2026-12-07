@@ -1,0 +1,866 @@
+openapi: 3.0.3
+info:
+  title: Staff Records, Attendance and Leave API
+  version: 1.0.0
+  license:
+    name: Proprietary
+  description: >-
+    Protected staff API for STF-01 and STF-03. It contains no salary, payroll,
+    payslip, leave-balance, device-attendance, or notification operations.
+servers:
+  - url: /api
+security:
+  - sessionAuth: []
+tags:
+  - name: Staff records
+    description: Current staff records, lifecycle transitions, and protected history.
+  - name: Attendance
+    description: Scoped daily staff attendance, corrections, and version history.
+  - name: Own leave
+    description: Self-service leave submission, own history, and Pending withdrawal.
+  - name: Leave decisions
+    description: Scoped one-stage decisions, decision corrections, and history.
+  - name: Audit
+    description: Privacy-minimized authorized audit review.
+paths:
+  /staff:
+    get:
+      tags: [Staff records]
+      summary: List staff records within the caller's scope
+      operationId: listStaff
+      x-required-permissions: [staff.record.view]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: query
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: lifecycleStatus
+          in: query
+          schema: { $ref: '#/components/schemas/StaffLifecycleStatus' }
+        - name: departmentCode
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Permission- and scope-filtered staff directory
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffPage'
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Staff records]
+      summary: Create a Draft staff record
+      operationId: createStaff
+      x-required-permissions: [staff.record.manage]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStaffCommand' }
+      responses:
+        '201':
+          description: Draft staff record created
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff/{staffId}:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+    get:
+      tags: [Staff records]
+      summary: Get a current staff record
+      operationId: getStaff
+      x-required-permissions: [staff.record.view]
+      responses:
+        '200':
+          description: Field-allowlisted current staff record
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Staff records]
+      summary: Update staff fields and append history
+      operationId: updateStaff
+      x-required-permissions: [staff.record.manage]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateStaffCommand' }
+      responses:
+        '200':
+          description: Current projection updated and immutable version appended
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff/{staffId}/lifecycle-transitions:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+    post:
+      tags: [Staff records]
+      summary: Apply an authorized lifecycle transition
+      operationId: transitionStaffLifecycle
+      x-required-permissions: [staff.record.manage]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleTransitionCommand' }
+      responses:
+        '200':
+          description: Lifecycle transition and employment-period effect committed
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff/{staffId}/history:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+    get:
+      tags: [Staff records]
+      summary: Read immutable staff field and lifecycle history
+      operationId: getStaffHistory
+      x-required-permissions: [staff.history.view]
+      description: >-
+        Ordinary history omits prior contact values. Returning them additionally
+        requires staff.history.sensitive.view and matching object scope.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: includeSensitiveHistory
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Chronological immutable staff history
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffHistoryPage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /staff-attendance:
+    get:
+      tags: [Attendance]
+      summary: List scoped staff attendance
+      operationId: listStaffAttendance
+      x-required-permissions: [staff.attendance.view]
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: staffId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Scope-filtered attendance without leave reason or contact data
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendancePage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /staff/{staffId}/attendance/{attendanceDate}:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+      - name: attendanceDate
+        in: path
+        required: true
+        schema: { type: string, format: date }
+    put:
+      tags: [Attendance]
+      summary: Record manual Present or Absent attendance
+      operationId: recordStaffAttendance
+      x-required-permissions: [staff.attendance.record]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordAttendanceCommand' }
+      responses:
+        '200':
+          description: Manual Present or Absent result recorded
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff-attendance/{recordId}/corrections:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Attendance]
+      summary: Append a reasoned attendance correction
+      operationId: correctStaffAttendance
+      x-required-permissions: [staff.attendance.correct]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectAttendanceCommand' }
+      responses:
+        '200':
+          description: Superseding attendance version appended
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff-attendance/{recordId}/history:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Attendance]
+      summary: Read immutable attendance version history
+      operationId: getStaffAttendanceHistory
+      x-required-permissions: [staff.attendance.history.view]
+      responses:
+        '200':
+          description: Immutable attendance creation and correction chain
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceHistoryDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/leave-requests:
+    get:
+      tags: [Own leave]
+      summary: List the signed-in staff member's leave requests
+      operationId: listOwnLeaveRequests
+      x-required-permissions: [staff.leave.view_own]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Signed-in staff member's own requests only
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestPage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Own leave]
+      summary: Submit the signed-in staff member's leave request
+      operationId: submitOwnLeaveRequest
+      x-required-permissions: [staff.leave.submit_own]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitLeaveCommand' }
+      responses:
+        '201':
+          description: Pending request submitted for the signed-in staff identity
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /me/leave-requests/{requestId}/withdrawal:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [Own leave]
+      summary: Withdraw the signed-in staff member's Pending request
+      operationId: withdrawOwnLeaveRequest
+      x-required-permissions: [staff.leave.submit_own]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WithdrawLeaveCommand' }
+      responses:
+        '200':
+          description: Pending own request withdrawn
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff-leave-requests:
+    get:
+      tags: [Leave decisions]
+      summary: List scoped staff leave requests
+      operationId: listStaffLeaveRequests
+      x-required-permissions: [staff.leave.queue.view]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/LeaveRequestStatus' }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Permission- and scope-filtered decision queue/history
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestPage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /staff-leave-requests/{requestId}/decisions:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [Leave decisions]
+      summary: Accept or reject a Pending leave request
+      operationId: decideStaffLeaveRequest
+      x-required-permissions: [staff.leave.decide]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecideLeaveCommand' }
+      responses:
+        '200':
+          description: Initial acceptance or rejection committed
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff-leave-requests/{requestId}/history:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      tags: [Leave decisions]
+      summary: Read immutable leave decision history
+      operationId: getStaffLeaveDecisionHistory
+      x-required-permissions: [staff.leave.history.view]
+      responses:
+        '200':
+          description: Immutable leave request and decision/correction chain
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveDecisionHistoryDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /staff-leave-requests/{requestId}/decision-corrections:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [Leave decisions]
+      summary: Append a superseding terminal leave decision
+      operationId: correctStaffLeaveDecision
+      x-required-permissions: [staff.leave.correct]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CorrectLeaveDecisionCommand' }
+      responses:
+        '200':
+          description: Superseding decision and attendance effects committed atomically
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequestDetail' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /staff-audit-events:
+    get:
+      tags: [Audit]
+      summary: List privacy-minimized Staff audit events
+      operationId: listStaffAuditEvents
+      x-required-permissions: [staff.audit.view]
+      parameters:
+        - name: staffId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: fromTime
+          in: query
+          schema: { type: string, format: date-time }
+        - name: toTime
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Privacy-minimized audit evidence; this read is itself audited
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEventPage' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: session
+  headers:
+    NoStore:
+      schema: { type: string, enum: [no-store] }
+  parameters:
+    StaffId:
+      name: staffId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 200 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"[0-9]+"$' }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+  schemas:
+    StaffLifecycleStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, INACTIVE, ENDED]
+    AttendanceStatus:
+      type: string
+      enum: [PRESENT, ABSENT, APPROVED_LEAVE]
+    ManualAttendanceStatus:
+      type: string
+      enum: [PRESENT, ABSENT]
+    LeaveRequestStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN]
+    LeaveDecisionOutcome:
+      type: string
+      enum: [ACCEPTED, REJECTED]
+    StaffSummary:
+      type: object
+      additionalProperties: false
+      required: [id, staffNumber, fullName, designationCode, lifecycleStatus, recordVersion]
+      properties:
+        id: { type: string, format: uuid }
+        staffNumber: { type: string }
+        fullName: { type: string }
+        designationCode: { type: string }
+        departmentCode: { type: string, nullable: true }
+        lifecycleStatus: { $ref: '#/components/schemas/StaffLifecycleStatus' }
+        recordVersion: { type: integer, minimum: 1 }
+    StaffDetail:
+      allOf:
+        - $ref: '#/components/schemas/StaffSummary'
+        - type: object
+          additionalProperties: false
+          required: [createdAt, updatedAt]
+          properties:
+            contactEmail: { type: string, format: email, nullable: true }
+            contactPhone: { type: string, nullable: true }
+            contactAddress: { type: string, nullable: true }
+            supervisorStaffId: { type: string, format: uuid, nullable: true }
+            currentEmploymentPeriodId: { type: string, format: uuid, nullable: true }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    CreateStaffCommand:
+      type: object
+      additionalProperties: false
+      required: [staffNumber, fullName, designationCode]
+      properties:
+        staffNumber: { type: string, minLength: 1, maxLength: 100 }
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        contactEmail: { type: string, format: email, maxLength: 254 }
+        contactPhone: { type: string, maxLength: 50 }
+        contactAddress: { type: string, maxLength: 500 }
+        designationCode: { type: string, minLength: 1, maxLength: 100 }
+        departmentCode: { type: string, maxLength: 100 }
+        supervisorStaffId: { type: string, format: uuid }
+    UpdateStaffCommand:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        staffNumber: { type: string, minLength: 1, maxLength: 100 }
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        contactEmail: { type: string, format: email, nullable: true, maxLength: 254 }
+        contactPhone: { type: string, nullable: true, maxLength: 50 }
+        contactAddress: { type: string, nullable: true, maxLength: 500 }
+        designationCode: { type: string, minLength: 1, maxLength: 100 }
+        departmentCode: { type: string, nullable: true, maxLength: 100 }
+        supervisorStaffId: { type: string, format: uuid, nullable: true }
+        effectiveOn: { type: string, format: date }
+        changeReason: { type: string, minLength: 1, maxLength: 500 }
+    LifecycleTransitionCommand:
+      type: object
+      additionalProperties: false
+      required: [toStatus, effectiveOn, expectedVersion]
+      properties:
+        toStatus: { $ref: '#/components/schemas/StaffLifecycleStatus' }
+        effectiveOn: { type: string, format: date }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        expectedVersion: { type: integer, minimum: 1 }
+        designationCode: { type: string, maxLength: 100, description: Required for first activation or re-employment when current value is not sufficient. }
+        departmentCode: { type: string, nullable: true, maxLength: 100 }
+        supervisorStaffId: { type: string, format: uuid, nullable: true }
+    RecordAttendanceCommand:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/ManualAttendanceStatus' }
+    CorrectAttendanceCommand:
+      type: object
+      additionalProperties: false
+      required: [status, reason, expectedVersion]
+      properties:
+        status: { $ref: '#/components/schemas/ManualAttendanceStatus' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        expectedVersion: { type: integer, minimum: 1 }
+    SubmitLeaveCommand:
+      type: object
+      additionalProperties: false
+      required: [categoryCode, startsOn, endsOn, reason]
+      properties:
+        categoryCode: { type: string, minLength: 1, maxLength: 100 }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    WithdrawLeaveCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, minimum: 1 }
+    DecideLeaveCommand:
+      type: object
+      additionalProperties: false
+      required: [outcome, expectedVersion]
+      properties:
+        outcome: { $ref: '#/components/schemas/LeaveDecisionOutcome' }
+        rejectionReason: { type: string, minLength: 1, maxLength: 1000 }
+        approvalNote: { type: string, maxLength: 1000 }
+        expectedVersion: { type: integer, minimum: 1 }
+    CorrectLeaveDecisionCommand:
+      type: object
+      additionalProperties: false
+      required: [outcome, correctionReason, expectedVersion]
+      properties:
+        outcome: { $ref: '#/components/schemas/LeaveDecisionOutcome' }
+        rejectionReason: { type: string, minLength: 1, maxLength: 1000 }
+        approvalNote: { type: string, maxLength: 1000 }
+        correctionReason: { type: string, minLength: 1, maxLength: 1000 }
+        expectedVersion: { type: integer, minimum: 1 }
+    AttendanceDetail:
+      type: object
+      additionalProperties: false
+      required: [id, staffId, attendanceDate, status, source, recordVersion, recordedAt]
+      properties:
+        id: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        attendanceDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/AttendanceStatus' }
+        source: { type: string, enum: [MANUAL, ACCEPTED_LEAVE, LEAVE_DECISION_CORRECTION] }
+        leaveRequestId: { type: string, format: uuid, nullable: true }
+        recordVersion: { type: integer, minimum: 1 }
+        recordedAt: { type: string, format: date-time }
+    AttendanceVersionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, version, operation, source, recordedAt]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        operation: { type: string, enum: [SET, CLEAR] }
+        status:
+          type: string
+          enum: [PRESENT, ABSENT, APPROVED_LEAVE]
+          nullable: true
+        source: { type: string, enum: [MANUAL, ACCEPTED_LEAVE, LEAVE_DECISION_CORRECTION] }
+        correctionReason: { type: string, nullable: true }
+        supersedesVersionId: { type: string, format: uuid, nullable: true }
+        recordedAt: { type: string, format: date-time }
+    AttendanceHistoryDetail:
+      type: object
+      additionalProperties: false
+      required: [recordId, staffId, attendanceDate, versions]
+      properties:
+        recordId: { type: string, format: uuid }
+        staffId: { type: string, format: uuid }
+        attendanceDate: { type: string, format: date }
+        versions:
+          type: array
+          items: { $ref: '#/components/schemas/AttendanceVersionSummary' }
+    LeaveDecisionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, kind, outcome, decidedAt]
+      properties:
+        id: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1 }
+        kind: { type: string, enum: [INITIAL, CORRECTION] }
+        outcome: { $ref: '#/components/schemas/LeaveDecisionOutcome' }
+        rejectionReason: { type: string, nullable: true }
+        approvalNote: { type: string, nullable: true }
+        decidedAt: { type: string, format: date-time }
+    LeaveRequestDetail:
+      type: object
+      additionalProperties: false
+      required: [id, requesterStaffId, categoryCode, startsOn, endsOn, reason, status, version, submittedAt]
+      properties:
+        id: { type: string, format: uuid }
+        requesterStaffId: { type: string, format: uuid }
+        categoryCode: { type: string }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/LeaveRequestStatus' }
+        version: { type: integer, minimum: 1 }
+        submittedAt: { type: string, format: date-time }
+        decision: { $ref: '#/components/schemas/LeaveDecisionSummary' }
+    LeaveDecisionHistoryDetail:
+      type: object
+      additionalProperties: false
+      required: [request, decisions]
+      properties:
+        request: { $ref: '#/components/schemas/LeaveRequestDetail' }
+        decisions:
+          type: array
+          items: { $ref: '#/components/schemas/LeaveDecisionSummary' }
+    HistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, version, effectiveOn, recordedAt, changedFields]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        effectiveOn: { type: string, format: date }
+        recordedAt: { type: string, format: date-time }
+        changedFields:
+          type: array
+          items: { type: string }
+        before: { type: object, additionalProperties: true, nullable: true }
+        after: { type: object, additionalProperties: true }
+        changeReason: { type: string, nullable: true }
+    AuditEventSummary:
+      type: object
+      additionalProperties: false
+      required: [id, occurredAt, action, targetType, targetId, outcome, correlationId]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string, format: uuid }
+        outcome: { type: string, enum: [SUCCEEDED, DENIED, REJECTED, FAILED] }
+        reasonCode: { type: string, nullable: true }
+        correlationId: { type: string, format: uuid }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    StaffPage:
+      type: object
+      additionalProperties: false
+      required: [items, meta]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/StaffSummary' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    StaffHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, meta]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/HistoryEntry' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    AttendancePage:
+      type: object
+      additionalProperties: false
+      required: [items, meta]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AttendanceDetail' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    LeaveRequestPage:
+      type: object
+      additionalProperties: false
+      required: [items, meta]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LeaveRequestDetail' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    AuditEventPage:
+      type: object
+      additionalProperties: false
+      required: [items, meta]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEventSummary' } }
+        meta: { $ref: '#/components/schemas/PageMeta' }
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlationId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        correlationId: { type: string, format: uuid }
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, code]
+            properties:
+              field: { type: string }
+              code: { type: string }
+  responses:
+    AuthRequired:
+      description: Authentication required
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Forbidden:
+      description: Permission, object scope, or self-decision rule denied; does not disclose protected existence
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    NotFound:
+      description: Authorized lookup found no resource
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Conflict:
+      description: Duplicate, stale version, state, attendance, overlap, or idempotency conflict
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    ValidationError:
+      description: Field, date, status, or required-reason validation failed
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    DependencyUnavailable:
+      description: Authoritative calendar, settings, identity/scope, authorization, or audit dependency unavailable
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }

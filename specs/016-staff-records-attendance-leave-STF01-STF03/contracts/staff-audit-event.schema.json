@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://school.example/contracts/staff-audit-event.schema.json",
+  "title": "Staff Management Audit Event",
+  "description": "Privacy-minimized append-only event written to the shared Audit boundary. Raw contact values and leave text are forbidden; protected domain history holds those values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "schoolId",
+    "actor",
+    "permissionContext",
+    "action",
+    "target",
+    "outcome",
+    "correlationId"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "schoolId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["USER", "SYSTEM"]
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "permissionContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability", "scopeType", "scopeReference"],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "scopeType": {
+          "type": "string",
+          "enum": ["SCHOOL", "DEPARTMENT", "DIRECT_REPORTS", "SELF", "SYSTEM"]
+        },
+        "scopeReference": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "staff.created",
+        "staff.updated",
+        "staff.lifecycle.transitioned",
+        "staff.history.viewed",
+        "attendance.recorded",
+        "attendance.corrected",
+        "attendance.history.viewed",
+        "leave.submitted",
+        "leave.withdrawn",
+        "leave.accepted",
+        "leave.rejected",
+        "leave.decision.corrected",
+        "leave.history.viewed",
+        "staff.audit.viewed",
+        "staff.access.denied"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["STAFF_RECORD", "STAFF_VERSION", "EMPLOYMENT_PERIOD", "ATTENDANCE_RECORD", "ATTENDANCE_VERSION", "LEAVE_REQUEST", "LEAVE_DECISION", "AUDIT_QUERY"]
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "domainHistoryReference": {
+          "type": ["string", "null"],
+          "format": "uuid"
+        }
+      }
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["SUCCEEDED", "DENIED", "REJECTED", "FAILED"]
+    },
+    "reasonCode": {
+      "type": ["string", "null"],
+      "maxLength": 100
+    },
+    "effectiveDate": {
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "changedFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "description": "Field names only. Values, contact details, and leave text are forbidden."
+    },
+    "stateTransition": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        },
+        "to": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "route"],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["GET", "POST", "PUT", "PATCH"]
+        },
+        "route": {
+          "type": "string",
+          "maxLength": 250
+        }
+      }
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

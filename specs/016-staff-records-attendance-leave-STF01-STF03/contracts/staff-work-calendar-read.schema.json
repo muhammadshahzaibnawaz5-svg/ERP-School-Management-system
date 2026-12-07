@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://school.example/contracts/staff-work-calendar-read.schema.json",
+  "title": "Staff Work Calendar Read Result",
+  "description": "Read-only ACD-04 contract used by Staff Management. The Staff module never edits or copies the authoritative calendar.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schoolId",
+    "publishedRevision",
+    "fromDate",
+    "toDate",
+    "workingWeekdays",
+    "exceptions",
+    "asOf"
+  ],
+  "properties": {
+    "schoolId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "publishedRevision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "fromDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "toDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "sessionReference": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "Optional source reference only; staff attendance is not class-scoped."
+    },
+    "workingWeekdays": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
+      }
+    },
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "isWorkingDay", "reasonCode"],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "isWorkingDay": {
+            "type": "boolean"
+          },
+          "reasonCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
